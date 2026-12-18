@@ -31,11 +31,11 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i premi 
 
    ```sh
    supabase link --project-ref IL_TUO_PROJECT_REF
-   supabase secrets set RESEND_API_KEY='LA_TUA_CHIAVE_API' RESEND_FROM='Santa Cloud <notifiche@tuo-dominio-verificato.it>'
+   supabase secrets set --env-file /percorso/privato/supabase-secrets.env
    supabase functions deploy request-registration-email
    ```
 
-   Sostituisci i valori segnaposto; `RESEND_FROM` deve corrispondere al mittente verificato. Usa gli stessi valori dei segreti Vault: i segreti Vault usati dalle notifiche SQL non sono accessibili automaticamente alla Edge Function. La chiave resta nei segreti della Edge Function e non va inserita nel sito o nel repository.
+   Crea il file indicato fuori dal repository con `RESEND_API_KEY=...` e `RESEND_FROM="Santa Cloud <notifiche@tuo-dominio-verificato.it>"`; proteggilo e cancellalo dopo aver impostato i segreti. `RESEND_FROM` deve corrispondere al mittente verificato. Usa gli stessi valori dei segreti Vault: i segreti Vault usati dalle notifiche SQL non sono accessibili automaticamente alla Edge Function. La chiave resta nei segreti della Edge Function e non va inserita nel sito o nel repository.
 6. In **Project Settings → API**, copia il Project URL e la chiave **anon/public** in `site/config.js`. La chiave `service_role` non deve mai essere inserita nel sito.
 7. In locale, servi la cartella `site` con un server statico (ad esempio `python3 -m http.server 8000 --directory site`) e apri `http://localhost:8000`.
 8. In Supabase, abilita il provider GitHub in **Authentication → Providers** e inserisci la Callback URL mostrata da Supabase nella GitHub OAuth App.
