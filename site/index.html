@@ -7,10 +7,10 @@
     <meta name="description" content="Registrati al workshop di Santa Cloud e scopri il tuo premio">
     <title>Santa Cloud — La lotteria dei premi</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-    <link rel="stylesheet" href="./styles.css?v=4">
+    <link rel="stylesheet" href="./styles.css?v=5">
     <script src="./config.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1" defer></script>
-    <script src="./app.js?v=14" defer></script>
+    <script src="./app.js?v=15" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -44,12 +44,15 @@
                 <input id="attendee-email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="nome@esempio.it" required>
               </div>
               <div id="verification-fields" hidden>
-                <label for="verification-code">Codice ricevuto via email</label>
+                <label for="verification-code">Codice OTP ricevuto via email</label>
                 <div class="input-row">
                   <input id="verification-code" name="verification-code" type="text" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" pattern="[0-9]{6}" placeholder="Codice a 6 cifre" required disabled>
                 </div>
-                <button id="resend-code-button" class="change-email-button" type="button" disabled>Invia un nuovo codice tra 30 secondi</button>
-                <button id="change-email-button" class="change-email-button" type="button">Modifica nome o email</button>
+                <p id="email-request-message" class="form-note" role="status" aria-live="polite" hidden></p>
+                <div class="verification-actions">
+                  <button id="resend-code-button" class="resend-code-button" type="button" disabled>Invia di nuovo l’email tra 30 secondi</button>
+                  <button id="change-email-button" class="change-email-button" type="button">Modifica nome o email</button>
+                </div>
               </div>
               <div class="input-row">
                 <button id="submit-button" type="submit">
@@ -72,7 +75,7 @@
         <aside class="workshop-card" aria-label="Stato del laboratorio">
           <div class="card-heading">
             <div>
-              <p class="eyebrow">DAL LABORATORIO</p>
+              <p class="eyebrow">SANTA CLOUD LAB</p>
               <h2>Una sorpresa<br>per tutti</h2>
             </div>
             <span class="snowflake" aria-hidden="true">❄</span>
@@ -105,7 +108,7 @@
 
       <section id="admin-panel" class="admin-panel" aria-labelledby="admin-title" hidden>
         <div>
-          <p class="eyebrow">AREA AMMINISTRATORE</p>
+          <p class="eyebrow">SANTA CLOUD LAB</p>
           <h2 id="admin-title">Gestione sorteggio</h2>
         </div>
         <div class="admin-actions">

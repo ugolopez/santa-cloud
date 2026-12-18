@@ -33,6 +33,11 @@ create table if not exists public.participant_notification_outbox (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.participant_email_request_limits (
+  normalized_email text primary key,
+  last_requested_at timestamptz not null default now()
+);
+
 alter table public.participants
   alter column prize_id drop not null;
 
@@ -40,6 +45,7 @@ alter table public.prizes enable row level security;
 alter table public.participants enable row level security;
 alter table public.participant_contacts enable row level security;
 alter table public.participant_notification_outbox enable row level security;
+alter table public.participant_email_request_limits enable row level security;
 
 create table if not exists public.event_settings (
   id smallint primary key default 1 check (id = 1),
@@ -183,6 +189,50 @@ after insert on public.participant_notification_outbox
 for each row
 execute function public.dispatch_participant_notification();
 
+create or replace function public.request_registered_participant_notice(p_email text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_email text;
+  v_allowed_email text;
+begin
+  v_email := lower(btrim(coalesce(p_email, '')));
+  if v_email = '' or char_length(v_email) > 254 then
+    raise exception 'Indirizzo email non valido';
+  end if;
+
+  if not exists (
+    select 1
+    from public.participant_contacts as contact
+    where contact.normalized_email = v_email
+  ) then
+    return jsonb_build_object('action', 'send_otp');
+  end if;
+
+  insert into public.participant_email_request_limits as request_limit (
+    normalized_email,
+    last_requested_at
+  )
+  values (v_email, clock_timestamp())
+  on conflict (normalized_email) do update
+  set last_requested_at = excluded.last_requested_at
+  where request_limit.last_requested_at
+    <= clock_timestamp() - interval '1 minute'
+  returning normalized_email into v_allowed_email;
+
+  if v_allowed_email is null then
+    return jsonb_build_object('action', 'rate_limited');
+  end if;
+
+  return jsonb_build_object(
+    'action', 'send_notice'
+  );
+end;
+$$;
+
 create or replace function public.retry_participant_notifications()
 returns integer
 language plpgsql
@@ -300,7 +350,7 @@ for each statement
 execute function public.notify_all_participant_removal();
 
 revoke all on public.prizes, public.participants, public.event_settings, public.admin_users from anon, authenticated;
-revoke all on public.participant_contacts, public.participant_notification_outbox from public, anon, authenticated;
+revoke all on public.participant_contacts, public.participant_notification_outbox, public.participant_email_request_limits from public, anon, authenticated;
 
 insert into public.prizes (name, initial_stock, remaining_stock)
 values
@@ -773,6 +823,7 @@ revoke all on function public.workshop_status() from public, anon, authenticated
 revoke all on function public.prize_list() from public, anon, authenticated;
 revoke all on function public.register_participant(text) from public, anon, authenticated;
 revoke all on function public.send_participant_notification(bigint) from public, anon, authenticated;
+revoke all on function public.request_registered_participant_notice(text) from public, anon, authenticated;
 revoke all on function public.dispatch_participant_notification() from public, anon, authenticated;
 revoke all on function public.retry_participant_notifications() from public, anon, authenticated;
 revoke all on function public.notify_registration_state() from public, anon, authenticated;
@@ -795,3 +846,4 @@ grant execute on function public.admin_results() to authenticated;
 grant execute on function public.run_draw() to authenticated;
 grant execute on function public.reset_workshop() to authenticated;
 grant execute on function public.set_registration_state(boolean, boolean) to authenticated;
+grant execute on function public.request_registered_participant_notice(text) to service_role;

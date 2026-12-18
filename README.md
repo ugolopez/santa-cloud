@@ -27,15 +27,24 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i premi 
    select public.retry_participant_notifications();
    ```
 
-5. In **Project Settings → API**, copia il Project URL e la chiave **anon/public** in `site/config.js`. La chiave `service_role` non deve mai essere inserita nel sito.
-6. In locale, servi la cartella `site` con un server statico (ad esempio `python3 -m http.server 8000 --directory site`) e apri `http://localhost:8000`.
-7. In Supabase, abilita il provider GitHub in **Authentication → Providers** e inserisci la Callback URL mostrata da Supabase nella GitHub OAuth App.
-8. Imposta l'URL del sito come autorizzato in Supabase: **Authentication → URL Configuration → Redirect URLs**.
-9. Per pubblicare, abilita **Settings → Pages → Build and deployment → GitHub Actions**. Il workflow pubblica `site/` a ogni push su `main`.
+5. Pubblica la Edge Function per gestire le richieste email senza esporre al browser se un indirizzo è già iscritto:
+
+   ```sh
+   supabase link --project-ref IL_TUO_PROJECT_REF
+   supabase secrets set RESEND_API_KEY='LA_TUA_CHIAVE_API' RESEND_FROM='Santa Cloud <notifiche@tuo-dominio-verificato.it>'
+   supabase functions deploy request-registration-email
+   ```
+
+   Sostituisci i valori segnaposto; `RESEND_FROM` deve corrispondere al mittente verificato. Usa gli stessi valori dei segreti Vault: i segreti Vault usati dalle notifiche SQL non sono accessibili automaticamente alla Edge Function. La chiave resta nei segreti della Edge Function e non va inserita nel sito o nel repository.
+6. In **Project Settings → API**, copia il Project URL e la chiave **anon/public** in `site/config.js`. La chiave `service_role` non deve mai essere inserita nel sito.
+7. In locale, servi la cartella `site` con un server statico (ad esempio `python3 -m http.server 8000 --directory site`) e apri `http://localhost:8000`.
+8. In Supabase, abilita il provider GitHub in **Authentication → Providers** e inserisci la Callback URL mostrata da Supabase nella GitHub OAuth App.
+9. Imposta l'URL del sito come autorizzato in Supabase: **Authentication → URL Configuration → Redirect URLs**.
+10. Per pubblicare, abilita **Settings → Pages → Build and deployment → GitHub Actions**. Il workflow pubblica `site/` a ogni push su `main`.
 
 ## Come funziona
 
-L'iscrizione richiede nome, email e un codice OTP inviato da Supabase Auth. Se il codice non arriva, l'utente può richiederne un altro dopo 30 secondi. La funzione `register_participant` verifica lato database che la sessione appartenga a un utente con email confermata e impedisce iscrizioni duplicate per email o nome; l'interfaccia segnala quando l'email o il nome risultano già iscritti. Gli indirizzi sono conservati in `participant_contacts`, una tabella privata senza accesso diretto dal browser; `admin_results()` restituisce solo nomi e premi. Nessun premio viene assegnato durante l'iscrizione.
+L'iscrizione richiede nome, email e un codice OTP inviato da Supabase Auth. Una Edge Function controlla lato server se l'email è già iscritta: in tal caso invia un avviso via Resend senza inviare un OTP; altrimenti richiede il codice OTP. La risposta del browser non rivela quale caso si è verificato. Le email di avviso sono limitate a una ogni minuto per indirizzo. Se il codice non arriva, l'utente può richiedere un'altra email dopo 30 secondi, nel rispetto dei limiti di invio di Supabase. La funzione `register_participant` verifica lato database che la sessione appartenga a un utente con email confermata e impedisce iscrizioni duplicate per email o nome. Gli indirizzi sono conservati in `participant_contacts`, una tabella privata senza accesso diretto dal browser; `admin_results()` restituisce solo nomi e premi. Nessun premio viene assegnato durante l'iscrizione.
 
 Un outbox privato registra gli invii email. I trigger inviano una notifica via Resend quando le iscrizioni vengono chiuse, riaperte mantenendo i partecipanti o quando un partecipante viene rimosso. Per i partecipanti registrati prima dell'attivazione dell'OTP non è disponibile un indirizzo verificato, quindi non possono ricevere queste notifiche.
 

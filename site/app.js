@@ -6,6 +6,7 @@
   const emailInput = document.querySelector("#attendee-email");
   const verificationFields = document.querySelector("#verification-fields");
   const verificationCodeInput = document.querySelector("#verification-code");
+  const emailRequestMessage = document.querySelector("#email-request-message");
   const resendCodeButton = document.querySelector("#resend-code-button");
   const changeEmailButton = document.querySelector("#change-email-button");
   const submitButton = document.querySelector("#submit-button");
@@ -103,8 +104,8 @@
       !pendingRegistration ||
       secondsRemaining > 0;
     resendCodeButton.textContent = secondsRemaining > 0
-      ? `Invia un nuovo codice tra ${secondsRemaining} ${secondsRemaining === 1 ? "secondo" : "secondi"}`
-      : "Invia un nuovo codice";
+      ? `Invia di nuovo l’email tra ${secondsRemaining} ${secondsRemaining === 1 ? "secondo" : "secondi"}`
+      : "Invia di nuovo l’email";
 
     if (secondsRemaining === 0 && resendCountdownInterval !== null) {
       window.clearInterval(resendCountdownInterval);
@@ -181,10 +182,11 @@
     signupStep = step;
     const verifying = step === "verification";
     verificationFields.hidden = !verifying;
+    if (!verifying) emailRequestMessage.hidden = true;
     verificationCodeInput.required = verifying;
     submitButtonLabel.textContent = verifying
       ? "Conferma email e iscrivimi"
-      : "Invia codice";
+      : "Invia email";
     updateSignupControls();
   }
 
@@ -256,6 +258,39 @@
       const result = await response.json().catch(() => null);
       if (!response.ok) {
         throw new Error(result?.message || result?.details || "Richiesta non riuscita");
+      }
+      return result;
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new Error("Supabase non ha risposto entro 15 secondi");
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
+  }
+
+  async function requestParticipantEmail(email) {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
+
+    try {
+      const response = await fetch(
+        `${config.supabaseUrl.replace(/\/$/, "")}/functions/v1/request-registration-email`,
+        {
+          method: "POST",
+          headers: {
+            apikey: config.supabaseAnonKey,
+            Authorization: `Bearer ${config.supabaseAnonKey}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ email }),
+          signal: controller.signal
+        }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || "Non è stato possibile inviare l’email");
       }
       return result;
     } catch (error) {
@@ -341,18 +376,15 @@
       if (signupStep === "details") {
         const attendeeName = nameInput.value.trim();
         const attendeeEmail = emailInput.value.trim().toLowerCase();
-        const { error } = await getParticipantAuthClient().auth.signInWithOtp({
-          email: attendeeEmail,
-          options: { shouldCreateUser: true }
-        });
-        if (error) throw error;
+        await requestParticipantEmail(attendeeEmail);
 
         pendingRegistration = { name: attendeeName, email: attendeeEmail };
         startResendCooldown();
         verificationCodeInput.value = "";
         setSignupStep("verification");
-        formMessage.textContent = `Codice inviato a ${attendeeEmail}, inseriscilo per completare l'iscrizione`;
-        formMessage.hidden = false;
+        emailRequestMessage.textContent =
+          "Controlla la posta: riceverai un codice OTP oppure, se sei già iscritto, un avviso. Inserisci il codice solo se lo hai ricevuto.";
+        emailRequestMessage.hidden = false;
         return;
       }
 
@@ -437,16 +469,13 @@
     updateSignupControls();
 
     try {
-      const { error } = await getParticipantAuthClient().auth.signInWithOtp({
-        email: pendingRegistration.email,
-        options: { shouldCreateUser: true }
-      });
-      if (error) throw error;
+      await requestParticipantEmail(pendingRegistration.email);
 
-      formMessage.textContent = `Nuovo codice inviato a ${pendingRegistration.email}`;
-      formMessage.hidden = false;
+      emailRequestMessage.textContent =
+        "Richiesta inviata. Controlla la posta per il codice OTP o l’avviso di iscrizione già attiva.";
+      emailRequestMessage.hidden = false;
     } catch (error) {
-      formMessage.textContent = error.message || "Non è stato possibile inviare un nuovo codice";
+      formMessage.textContent = error.message || "Non è stato possibile inviare l’email";
       formMessage.hidden = false;
       console.error("Could not resend participant verification code:", error);
     } finally {
