@@ -105,7 +105,7 @@ begin
   v_normalized_name := lower(v_display_name);
 
   if char_length(v_display_name) < 2 or char_length(v_display_name) > 60 then
-    raise exception 'Il nome deve contenere da 2 a 60 caratteri.';
+    raise exception 'Il nome deve contenere da 2 a 60 caratteri';
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
@@ -114,7 +114,7 @@ begin
     select 1 from public.event_settings
     where id = 1 and registrations_open and not draw_completed
   ) then
-    raise exception 'Le iscrizioni sono chiuse.';
+    raise exception 'Le iscrizioni sono chiuse';
   end if;
 
   select exists(
@@ -185,7 +185,7 @@ set search_path = ''
 as $$
 begin
   if not public.is_platform_admin() then
-    raise exception 'Accesso amministratore richiesto.';
+    raise exception 'Accesso amministratore richiesto';
   end if;
 
   return (
@@ -214,15 +214,15 @@ set search_path = ''
 as $$
 begin
   if not public.is_platform_admin() then
-    raise exception 'Accesso amministratore richiesto.';
+    raise exception 'Accesso amministratore richiesto';
   end if;
 
   if p_open is null or p_clear_participants is null then
-    raise exception 'Stato delle iscrizioni non valido.';
+    raise exception 'Stato delle iscrizioni non valido';
   end if;
 
   if p_clear_participants and not p_open then
-    raise exception 'I partecipanti possono essere cancellati solo riaprendo le iscrizioni.';
+    raise exception 'I partecipanti possono essere cancellati solo riaprendo le iscrizioni';
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
@@ -231,7 +231,7 @@ begin
     select 1 from public.event_settings
     where id = 1 and draw_completed
   ) then
-    raise exception 'Non è possibile modificare le iscrizioni dopo il sorteggio.';
+    raise exception 'Non è possibile modificare le iscrizioni dopo il sorteggio';
   end if;
 
   if p_open and p_clear_participants then
@@ -261,7 +261,7 @@ set search_path = ''
 as $$
 begin
   if not public.is_platform_admin() then
-    raise exception 'Accesso amministratore richiesto.';
+    raise exception 'Accesso amministratore richiesto';
   end if;
 
   return query
@@ -284,7 +284,7 @@ declare
   v_assigned integer;
 begin
   if not public.is_platform_admin() then
-    raise exception 'Accesso amministratore richiesto.';
+    raise exception 'Accesso amministratore richiesto';
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
@@ -296,22 +296,22 @@ begin
     select 1 from public.event_settings
     where id = 1 and draw_completed
   ) then
-    raise exception 'Il sorteggio è già stato completato.';
+    raise exception 'Il sorteggio è già stato completato';
   end if;
 
   if v_participants = 0 then
-    raise exception 'Non ci sono partecipanti da sorteggiare.';
+    raise exception 'Non ci sono partecipanti da sorteggiare';
   end if;
 
   if exists (
     select 1 from public.event_settings
     where id = 1 and registrations_open
   ) then
-    raise exception 'Chiudi le iscrizioni prima di effettuare il sorteggio.';
+    raise exception 'Chiudi le iscrizioni prima di effettuare il sorteggio';
   end if;
 
   if v_participants > v_units then
-    raise exception 'Ci sono più partecipanti (%) dei regali disponibili (%).', v_participants, v_units;
+    raise exception 'Ci sono più partecipanti (%) dei premi disponibili (%)', v_participants, v_units;
   end if;
 
   update public.participants
@@ -363,7 +363,7 @@ begin
     'draw_completed', true,
     'warning', case
       when v_participants < v_units
-      then 'Ci sono meno iscritti dei premi disponibili.'
+      then 'Ci sono meno iscritti dei premi disponibili'
       else null
     end
   );
@@ -378,7 +378,7 @@ set search_path = ''
 as $$
 begin
   if not public.is_platform_admin() then
-    raise exception 'Accesso amministratore richiesto.';
+    raise exception 'Accesso amministratore richiesto';
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
@@ -387,7 +387,7 @@ begin
     select 1 from public.event_settings
     where id = 1 and draw_completed
   ) then
-    raise exception 'Il reset è disponibile solo dopo il sorteggio.';
+    raise exception 'Il reset è disponibile solo dopo il sorteggio';
   end if;
 
   delete from public.participants

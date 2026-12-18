@@ -4,12 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#123c35">
-    <meta name="description" content="Registrati al workshop di Santa Cloud e scopri il tuo regalo.">
-    <title>Santa Cloud — La lotteria dei regali</title>
+    <meta name="description" content="Registrati al workshop di Santa Cloud e scopri il tuo premio">
+    <title>Santa Cloud — La lotteria dei premi</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg">
     <link rel="stylesheet" href="./styles.css?v=3">
     <script src="./config.js"></script>
-    <script src="./app.js?v=4" defer></script>
+    <script src="./app.js?v=5" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -28,10 +28,10 @@
 
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="eyebrow">IL LABORATORIO DEI REGALI</p>
+          <p class="eyebrow">IL LABORATORIO DEI PREMI</p>
           <h1 id="hero-title">La magia del<br><span>cloud</span> è nell'aria</h1>
           <div id="participant-area">
-            <p class="intro">Lascia il tuo nome. Al termine delle iscrizioni, Santa Cloud sorteggerà i regali e ti rivelerà il tuo risultato.</p>
+            <p class="intro">Lascia il tuo nome e, al termine delle iscrizioni, Santa Cloud sorteggerà i premi e ti rivelerà il risultato</p>
 
             <form id="registration-form" class="registration-form">
               <label for="attendee-name">Come ti chiami?</label>
@@ -42,7 +42,7 @@
                   <span class="button-arrow" aria-hidden="true">↗</span>
                 </button>
               </div>
-              <p class="form-note">Un solo ingresso per nome. Il regalo sarà assegnato dall'amministratore.</p>
+              <p class="form-note">Un solo ingresso per nome, il premio sarà assegnato dall'amministratore</p>
             </form>
 
             <div id="result-card" class="result-card" role="status" aria-live="polite" hidden>
@@ -58,14 +58,14 @@
           <div class="card-heading">
             <div>
               <p class="eyebrow">DAL LABORATORIO</p>
-              <h2>Una sorpresa<br>per tutti.</h2>
+              <h2>Una sorpresa<br>per tutti</h2>
             </div>
             <span class="snowflake" aria-hidden="true">❄</span>
           </div>
           <div class="stats">
             <div class="stat">
               <span id="remaining-count" class="stat-number">—</span>
-              <span id="gift-count-label" class="stat-label">regali in palio</span>
+              <span id="gift-count-label" class="stat-label">premi in palio</span>
             </div>
             <div class="stat-divider"></div>
             <div class="stat">
@@ -95,6 +95,7 @@
         </div>
         <div class="admin-actions">
           <span id="admin-status">Controllo stato…</span>
+          <button id="refresh-admin-button" class="draw-button" type="button">Aggiorna dati</button>
           <button id="registration-toggle-button" class="draw-button" type="button">Chiudi iscrizioni</button>
           <button id="draw-button" class="draw-button" type="button">Effettua il sorteggio</button>
           <button id="reset-button" class="reset-button" type="button" hidden>Resetta evento</button>

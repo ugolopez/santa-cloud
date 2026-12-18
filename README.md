@@ -1,6 +1,6 @@
 # Santa Cloud
 
-Una piccola app per registrare i partecipanti a un evento e distribuire i regali con un sorteggio controllato dall'amministratore. Il sito è statico su GitHub Pages; Supabase conserva le registrazioni, autentica l'amministratore tramite GitHub e esegue il sorteggio nel database.
+Una piccola app per registrare i partecipanti a un evento e distribuire i premi con un sorteggio controllato dall'amministratore. Il sito è statico su GitHub Pages; Supabase conserva le registrazioni, autentica l'amministratore tramite GitHub e esegue il sorteggio nel database.
 
 ## Avvio rapido
 
@@ -21,11 +21,11 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i regali
 
 ## Come funziona
 
-Le iscrizioni vengono raccolte dalla funzione `register_participant`, che normalizza i nomi e impedisce duplicati. Nessun regalo viene assegnato durante l'iscrizione.
+Le iscrizioni vengono raccolte dalla funzione `register_participant`, che normalizza i nomi e impedisce duplicati. Nessun premio viene assegnato durante l'iscrizione.
 
 L'unico amministratore è l'account GitHub con username `ugolopez` e email corrispondente a `admin_users.github_email`. L'amministratore visualizza il numero di iscritti e può aprire o chiudere le iscrizioni indipendentemente dal sorteggio. Quando le riapre, può scegliere se mantenere o cancellare i partecipanti già registrati. Dopo il sorteggio può resettare l'evento: il reset cancella partecipanti e assegnazioni, ripristina le quantità iniziali dei premi e riapre le iscrizioni. Il sorteggio viene avviato dall'amministratore; se le iscrizioni sono ancora aperte, il sito chiede prima di chiuderle. La funzione `run_draw` usa un lock transazionale per assegnare in modo casuale ogni unità disponibile ai partecipanti. Il sorteggio viene impedito se le iscrizioni sono aperte o se non ci sono iscritti. Se gli iscritti sono meno dei premi disponibili, viene mostrato un avviso prima di procedere.
 
-Il sito mostra a tutti l'elenco dei premi e il numero di partecipanti; dopo il sorteggio, l'elenco mostra solo i premi rimasti non assegnati. L'area d'iscrizione non viene mostrata all'amministratore autenticato. Solo l'amministratore autenticato vede la tabella completa dei partecipanti e, dopo il sorteggio, il premio assegnato a ciascuno; l'elenco admin si aggiorna automaticamente senza ricaricare la pagina. Ogni partecipante può digitare di nuovo il proprio nome per vedere il proprio risultato.
+Il sito mostra a tutti l'elenco dei premi e il numero di partecipanti; dopo il sorteggio, l'elenco mostra solo i premi rimasti non assegnati. L'area d'iscrizione non viene mostrata all'amministratore autenticato. Solo l'amministratore autenticato vede la tabella completa dei partecipanti e, dopo il sorteggio, il premio assegnato a ciascuno; può aggiornare i dati con il pulsante **Aggiorna dati** senza ricaricare la pagina. Ogni partecipante può digitare di nuovo il proprio nome per vedere il proprio risultato.
 
 Il frontend usa solo HTML, CSS e JavaScript nativi: non serve installare dipendenze. È pensato per una demo/evento; essendo una pagina pubblica senza account, non raccogliere dati sensibili. Per eventi aperti al pubblico, aggiungi protezioni anti-abuso (per esempio CAPTCHA e rate limiting) prima di affidarle un inventario di valore.
 
@@ -39,4 +39,4 @@ set initial_stock = 1, remaining_stock = 1
 where name = 'Zaino';
 ```
 
-Le modifiche delle quantità azzerano la disponibilità assegnata per quel regalo: esegui gli aggiornamenti solo prima dell'evento o dopo aver deciso di azzerare le assegnazioni.
+Le modifiche delle quantità azzerano la disponibilità assegnata per quel premio: esegui gli aggiornamenti solo prima dell'evento o dopo aver deciso di azzerare le assegnazioni.

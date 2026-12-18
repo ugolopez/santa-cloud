@@ -19,6 +19,7 @@
   const adminMessage = document.querySelector("#admin-message");
   const adminPanel = document.querySelector("#admin-panel");
   const adminStatus = document.querySelector("#admin-status");
+  const refreshAdminButton = document.querySelector("#refresh-admin-button");
   const drawButton = document.querySelector("#draw-button");
   const resetButton = document.querySelector("#reset-button");
   const registrationToggleButton = document.querySelector("#registration-toggle-button");
@@ -26,7 +27,6 @@
   const adminResultRows = document.querySelector("#admin-result-rows");
   const prizeList = document.querySelector("#prize-list");
   let adminState = null;
-  let adminRefreshTimer = null;
 
   const isConfigured =
     typeof config.supabaseUrl === "string" &&
@@ -46,19 +46,6 @@
     }
   }
 
-  function startAdminPolling() {
-    if (adminRefreshTimer === null) {
-      adminRefreshTimer = window.setInterval(refreshAdmin, 10_000);
-    }
-  }
-
-  function stopAdminPolling() {
-    if (adminRefreshTimer !== null) {
-      window.clearInterval(adminRefreshTimer);
-      adminRefreshTimer = null;
-    }
-  }
-
   function storeOAuthSession() {
     const hash = window.location.hash;
     const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : "");
@@ -72,7 +59,7 @@
 
     if (!hash.startsWith("#")) {
       if (new URLSearchParams(window.location.search).has("code")) {
-        adminMessage.textContent = "Supabase ha restituito un codice OAuth invece della sessione attesa. Verifica la configurazione del provider GitHub.";
+        adminMessage.textContent = "Supabase ha restituito un codice OAuth invece della sessione attesa, verifica la configurazione del provider GitHub";
         adminMessage.hidden = false;
       }
       return;
@@ -80,7 +67,7 @@
 
     const accessToken = params.get("access_token");
     if (!accessToken) {
-      adminMessage.textContent = "Il ritorno da GitHub non contiene una sessione di accesso. Verifica la configurazione OAuth in Supabase.";
+      adminMessage.textContent = "Il ritorno da GitHub non contiene una sessione di accesso, verifica la configurazione OAuth in Supabase";
       adminMessage.hidden = false;
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       return;
@@ -122,12 +109,12 @@
       );
       const result = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(result?.message || result?.details || "Richiesta non riuscita.");
+        throw new Error(result?.message || result?.details || "Richiesta non riuscita");
       }
       return result;
     } catch (error) {
       if (controller.signal.aborted) {
-        throw new Error("Supabase non ha risposto entro 15 secondi.");
+        throw new Error("Supabase non ha risposto entro 15 secondi");
       }
       throw error;
     } finally {
@@ -142,23 +129,23 @@
     const drawCompleted = status.draw_completed;
 
     if (![participants, totalGifts].every(Number.isFinite)) {
-      throw new Error("Il laboratorio ha restituito uno stato non valido.");
+      throw new Error("Il laboratorio ha restituito uno stato non valido");
     }
 
     remainingCount.textContent = drawCompleted
       ? String(status.remaining_gifts)
       : String(totalGifts);
-    giftCountLabel.textContent = drawCompleted ? "premi ancora in palio" : "regali in palio";
+    giftCountLabel.textContent = drawCompleted ? "premi ancora in palio" : "premi in palio";
     prizeListTitle.textContent = drawCompleted ? "Premi ancora in palio" : "Premi in palio";
     participantCount.textContent = String(participants);
     stockBar.style.width = "0%";
 
     if (drawCompleted) {
-      setStatus("Sorteggio completato.");
+      setStatus("Sorteggio completato");
       submitButton.disabled = true;
       nameInput.disabled = true;
     } else if (!registrationsOpen) {
-      setStatus("Le iscrizioni sono chiuse.");
+      setStatus("Le iscrizioni sono chiuse");
       submitButton.disabled = true;
       nameInput.disabled = true;
     } else {
@@ -173,7 +160,7 @@
       const status = await callRpc("workshop_status");
       updateWorkshopStatus(status);
     } catch (error) {
-      setStatus("Stato del laboratorio non disponibile. Riprova tra poco.", true);
+      setStatus("Stato del laboratorio non disponibile, riprova tra poco", true);
       console.error("Could not load workshop status:", error);
     }
   }
@@ -185,7 +172,7 @@
         ? prizes.map((prize) =>
           `<li><span>${escapeHtml(prize.name)}</span><strong>× ${escapeHtml(prize.quantity)}</strong></li>`
         ).join("")
-        : "<li>Nessun premio configurato.</li>";
+        : "<li>Nessun premio configurato</li>";
     } catch (error) {
       prizeList.innerHTML = `<li>Elenco premi non disponibile: ${escapeHtml(error.message)}</li>`;
       console.error("Could not load prize list:", error);
@@ -198,7 +185,7 @@
     resultCard.hidden = true;
 
     if (!isConfigured) {
-      formMessage.textContent = "Il laboratorio non è ancora configurato. Inserisci i dati Supabase in site/config.js.";
+      formMessage.textContent = "Il laboratorio non è ancora configurato, inserisci i dati Supabase nelle impostazioni del sito";
       formMessage.hidden = false;
       return;
     }
@@ -215,13 +202,13 @@
 
       giftName.textContent = "Iscrizione confermata";
       resultNote.textContent = result.already_registered
-        ? "Questo nome era già iscritto. Il risultato comparirà dopo il sorteggio."
-        : "Sei nella lista. Il risultato comparirà dopo il sorteggio.";
+        ? "Questo nome era già iscritto, il premio sarà visibile dopo il sorteggio"
+        : "Sei nella lista, il premio sarà visibile dopo il sorteggio";
       resultCard.hidden = false;
       nameInput.value = "";
       updateWorkshopStatus(result);
     } catch (error) {
-      formMessage.textContent = error.message || "Non è stato possibile completare l'iscrizione.";
+      formMessage.textContent = error.message || "Non è stato possibile completare l'iscrizione";
       formMessage.hidden = false;
       await refreshWorkshopStatus();
       console.error("Could not assign a gift:", error);
@@ -237,7 +224,7 @@
       const result = await callRpc("participant_result", { p_name: nameInput.value.trim() });
       if (result.draw_completed && result.gift_name) {
         giftName.textContent = result.gift_name;
-        resultNote.textContent = "Questo è il regalo assegnato al tuo nome.";
+        resultNote.textContent = "Questo è il premio assegnato al tuo nome";
         resultCard.hidden = false;
       }
     } catch (error) {
@@ -249,9 +236,8 @@
     const loggedIn = Boolean(getAccessToken());
     adminLoginButton.hidden = loggedIn;
     adminLogoutButton.hidden = !loggedIn;
-    adminPanel.hidden = true;
     if (!loggedIn) {
-      stopAdminPolling();
+      adminPanel.hidden = true;
       participantArea.hidden = false;
       adminState = null;
       return;
@@ -276,15 +262,13 @@
         ? "Sorteggio già completato"
         : "Effettua il sorteggio";
       await refreshAdminResults();
-      startAdminPolling();
     } catch (error) {
-      stopAdminPolling();
       adminPanel.hidden = true;
       adminLoginButton.hidden = false;
       adminLogoutButton.hidden = true;
       participantArea.hidden = false;
       adminState = null;
-      adminMessage.textContent = `Accesso amministratore non riuscito: ${error.message} Verifica che il database abbia lo schema aggiornato e che l'email GitHub in admin_users corrisponda a quella dell'account.`;
+      adminMessage.textContent = `Accesso amministratore non riuscito: ${error.message} Verifica che il database abbia lo schema aggiornato e che l'email GitHub in admin_users corrisponda a quella dell'account`;
       adminMessage.hidden = false;
       console.error("Administrator check failed:", error);
     }
@@ -298,7 +282,7 @@
         ? results.map((row) =>
           `<tr><td>${escapeHtml(row.display_name)}</td><td>${escapeHtml(row.gift_name || "Non ancora sorteggiato")}</td></tr>`
         ).join("")
-        : '<tr><td colspan="2">Nessun partecipante iscritto.</td></tr>';
+        : '<tr><td colspan="2">Nessun partecipante iscritto</td></tr>';
     } catch (error) {
       adminStatus.textContent = error.message;
     }
@@ -341,7 +325,7 @@
           );
           if (!response.ok) {
             const result = await response.json().catch(() => null);
-            throw new Error(result?.message || "Supabase non ha terminato la sessione.");
+            throw new Error(result?.message || "Supabase non ha terminato la sessione");
           }
         } finally {
           window.clearTimeout(timeoutId);
@@ -349,7 +333,7 @@
       }
     } catch (error) {
       logoutError = error.name === "AbortError"
-        ? new Error("Supabase non ha risposto durante la disconnessione.")
+        ? new Error("Supabase non ha risposto durante la disconnessione")
         : error;
     } finally {
       localStorage.removeItem("santa-cloud-session");
@@ -363,6 +347,15 @@
     }
   });
 
+  refreshAdminButton.addEventListener("click", async () => {
+    refreshAdminButton.disabled = true;
+    try {
+      await refreshAdmin();
+    } finally {
+      refreshAdminButton.disabled = false;
+    }
+  });
+
   registrationToggleButton.addEventListener("click", async () => {
     if (!adminState || adminState.draw_completed) return;
     const openRegistrations = !adminState.registrations_open;
@@ -370,7 +363,7 @@
 
     if (openRegistrations) {
       clearParticipants = confirm(
-        "Vuoi cancellare i partecipanti già iscritti? Premi OK per cancellarli oppure Annulla per mantenerli."
+        "Vuoi cancellare i partecipanti già iscritti? Premi OK per cancellarli oppure Annulla per mantenerli"
       );
       const choice = clearParticipants
         ? "riaprire le iscrizioni e cancellare tutti i partecipanti esistenti"
@@ -398,7 +391,7 @@
     if (!adminState || adminState.draw_completed) return;
 
     if (adminState.registrations_open) {
-      if (!confirm("Le iscrizioni sono ancora aperte. Vuoi chiuderle prima di effettuare il sorteggio?")) return;
+      if (!confirm("Le iscrizioni sono ancora aperte, vuoi chiuderle prima di effettuare il sorteggio?")) return;
       try {
         await callRpc("set_registration_state", {
           p_open: false,
@@ -412,13 +405,13 @@
     }
 
     if (Number(adminState.participants_count) === 0) {
-      alert("Il sorteggio non può essere effettuato: non ci sono iscritti.");
+      alert("Il sorteggio non può essere effettuato: non ci sono iscritti");
       await refreshAdmin();
       return;
     }
 
     if (Number(adminState.participants_count) < Number(adminState.total_gifts)) {
-      if (!confirm("Attenzione: ci sono meno iscritti dei premi disponibili. Procedere comunque con il sorteggio?")) return;
+      if (!confirm("Attenzione: ci sono meno iscritti dei premi disponibili, procedere comunque con il sorteggio?")) return;
     }
 
     if (!confirm("Effettuare il sorteggio ora?")) return;
@@ -440,7 +433,7 @@
 
   resetButton.addEventListener("click", async () => {
     if (!adminState?.draw_completed) return;
-    if (!confirm("Il reset cancellerà partecipanti e assegnazioni, ripristinerà i premi e riaprirà le iscrizioni. Continuare?")) return;
+    if (!confirm("Il reset cancellerà partecipanti e assegnazioni, ripristinerà i premi e riaprirà le iscrizioni, continuare?")) return;
 
     resetButton.disabled = true;
     try {
@@ -456,7 +449,7 @@
   nameInput.addEventListener("change", checkParticipantResult);
 
   if (!isConfigured) {
-    setStatus("Configura Supabase per aprire il laboratorio.", true);
+    setStatus("Configura Supabase per aprire il laboratorio", true);
     submitButton.disabled = true;
   } else {
     refreshWorkshopStatus();
