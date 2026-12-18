@@ -25,7 +25,7 @@ Le iscrizioni vengono raccolte dalla funzione `register_participant`, che normal
 
 L'unico amministratore è l'account GitHub con username `ugolopez` e email corrispondente a `admin_users.github_email`. L'amministratore visualizza il numero di iscritti e può aprire o chiudere le iscrizioni indipendentemente dal sorteggio. Il sorteggio viene avviato dall'amministratore; se le iscrizioni sono ancora aperte, il sito chiede prima di chiuderle. La funzione `run_draw` usa un lock transazionale per assegnare in modo casuale ogni unità disponibile ai partecipanti. Il sorteggio viene impedito se le iscrizioni sono aperte o se non ci sono iscritti. Se gli iscritti sono meno dei premi disponibili, viene mostrato un avviso prima di procedere.
 
-Il sito mostra il numero di partecipanti senza pubblicare i nomi. Dopo il sorteggio, ogni persona può digitare di nuovo il proprio nome e vedere il regalo assegnato. L'elenco completo è visibile solo all'amministratore autenticato.
+Il sito mostra a tutti l'elenco dei premi e il numero di partecipanti. L'area d'iscrizione non viene mostrata all'amministratore autenticato. Solo l'amministratore autenticato vede la tabella completa dei partecipanti e, dopo il sorteggio, il premio assegnato a ciascuno. Ogni partecipante può digitare di nuovo il proprio nome per vedere il proprio risultato.
 
 Il frontend usa solo HTML, CSS e JavaScript nativi: non serve installare dipendenze. È pensato per una demo/evento; essendo una pagina pubblica senza account, non raccogliere dati sensibili. Per eventi aperti al pubblico, aggiungi protezioni anti-abuso (per esempio CAPTCHA e rate limiting) prima di affidarle un inventario di valore.
 

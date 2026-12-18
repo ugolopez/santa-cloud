@@ -111,21 +111,68 @@ input {
 
 .admin-results {
   grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  min-width: 0;
+  margin-top: 4px;
 }
 
-.admin-results div {
+.admin-results h3 {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+}
+
+.admin-results table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.admin-results th,
+.admin-results td {
+  padding: 11px 12px;
+  border-bottom: 1px solid rgb(18 60 53 / 12%);
+}
+
+.admin-results th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.prize-list-section {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid rgb(255 255 255 / 15%);
+}
+
+.prize-list-section h3 {
+  margin: 0 0 10px;
+  color: #f0d8a6;
+  font-size: 12px;
+}
+
+.prize-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.prize-list li {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--cream);
-  font-size: 13px;
-  padding: 32px 0;
-  border-bottom: 1px solid rgb(18 60 53 / 12%);
+  color: rgb(255 255 255 / 82%);
+  font-size: 12px;
+}
+
+.prize-list strong {
+  color: #f0d8a6;
 }
 
 .brand {
@@ -511,10 +558,6 @@ h1 span {
   .admin-actions {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .admin-results {
-    grid-template-columns: 1fr;
   }
 
   .hero {

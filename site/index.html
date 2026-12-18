@@ -28,26 +28,28 @@
         <div class="hero-copy">
           <p class="eyebrow">IL LABORATORIO DEI REGALI</p>
           <h1 id="hero-title">La magia del<br><span>cloud</span> è in aria.</h1>
-          <p class="intro">Lascia il tuo nome. Al termine delle iscrizioni, Santa Cloud sorteggerà i regali e ti rivelerà il tuo risultato.</p>
+          <div id="participant-area">
+            <p class="intro">Lascia il tuo nome. Al termine delle iscrizioni, Santa Cloud sorteggerà i regali e ti rivelerà il tuo risultato.</p>
 
-          <form id="registration-form" class="registration-form">
-            <label for="attendee-name">Come ti chiami?</label>
-            <div class="input-row">
-              <input id="attendee-name" name="name" type="text" autocomplete="name" minlength="2" maxlength="60" placeholder="Il tuo nome" required>
-              <button id="submit-button" type="submit">
-                <span>Iscrivimi al sorteggio</span>
-                <span class="button-arrow" aria-hidden="true">↗</span>
-              </button>
+            <form id="registration-form" class="registration-form">
+              <label for="attendee-name">Come ti chiami?</label>
+              <div class="input-row">
+                <input id="attendee-name" name="name" type="text" autocomplete="name" minlength="2" maxlength="60" placeholder="Il tuo nome" required>
+                <button id="submit-button" type="submit">
+                  <span>Iscrivimi al sorteggio</span>
+                  <span class="button-arrow" aria-hidden="true">↗</span>
+                </button>
+              </div>
+              <p class="form-note">Un solo ingresso per nome. Il regalo sarà assegnato dall'amministratore.</p>
+            </form>
+
+            <div id="result-card" class="result-card" role="status" aria-live="polite" hidden>
+              <span class="result-kicker">IL TUO RISULTATO È…</span>
+              <span id="gift-name" class="gift-name"></span>
+              <span id="result-note" class="result-note"></span>
             </div>
-            <p class="form-note">Un solo ingresso per nome. Il regalo sarà assegnato dall'amministratore.</p>
-          </form>
-
-          <div id="result-card" class="result-card" role="status" aria-live="polite" hidden>
-            <span class="result-kicker">IL TUO RISULTATO È…</span>
-            <span id="gift-name" class="gift-name"></span>
-            <span id="result-note" class="result-note"></span>
+            <p id="form-message" class="form-message" role="alert" hidden></p>
           </div>
-          <p id="form-message" class="form-message" role="alert" hidden></p>
         </div>
 
         <aside class="workshop-card" aria-label="Stato del laboratorio">
@@ -71,6 +73,12 @@
           </div>
           <div class="stock-track" aria-hidden="true"><span id="stock-bar"></span></div>
           <p id="status-message" class="status-message">Connessione al laboratorio…</p>
+          <div class="prize-list-section">
+            <h3>Premi in palio</h3>
+            <ul id="prize-list" class="prize-list">
+              <li>Caricamento…</li>
+            </ul>
+          </div>
           <div class="card-footer">
             <span>🎁</span>
           <span>Sorteggio amministrato · risultati protetti</span>
@@ -88,7 +96,20 @@
           <button id="registration-toggle-button" class="draw-button" type="button">Chiudi iscrizioni</button>
           <button id="draw-button" class="draw-button" type="button">Effettua il sorteggio</button>
         </div>
-        <div id="admin-results" class="admin-results" hidden></div>
+        <div id="admin-results" class="admin-results" hidden>
+          <h3>Partecipanti e risultati</h3>
+          <div class="admin-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Partecipante</th>
+                  <th scope="col">Premio assegnato</th>
+                </tr>
+              </thead>
+              <tbody id="admin-result-rows"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <footer class="footer">

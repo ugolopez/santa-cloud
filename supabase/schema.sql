@@ -74,6 +74,18 @@ as $$
   where s.id = 1;
 $$;
 
+create or replace function public.prize_list()
+returns table(name text, quantity integer)
+language sql
+security definer
+set search_path = ''
+as $$
+  select prize.name, prize.initial_stock
+  from public.prizes as prize
+  where prize.initial_stock > 0
+  order by prize.name;
+$$;
+
 create or replace function public.register_participant(p_name text)
 returns jsonb
 language plpgsql
@@ -226,7 +238,7 @@ begin
   return query
   select attendee.display_name, prize.name
   from public.participants as attendee
-  join public.prizes as prize on prize.id = attendee.prize_id
+  left join public.prizes as prize on prize.id = attendee.prize_id
   order by attendee.display_name;
 end;
 $$;
@@ -319,6 +331,7 @@ end;
 $$;
 
 revoke all on function public.workshop_status() from public, anon, authenticated;
+revoke all on function public.prize_list() from public, anon, authenticated;
 revoke all on function public.register_participant(text) from public, anon, authenticated;
 revoke all on function public.participant_result(text) from public, anon, authenticated;
 revoke all on function public.is_platform_admin() from public, anon, authenticated;
@@ -328,6 +341,7 @@ revoke all on function public.run_draw() from public, anon, authenticated;
 revoke all on function public.set_registration_state(boolean) from public, anon, authenticated;
 drop function if exists public.register_and_assign(text);
 grant execute on function public.workshop_status() to anon, authenticated;
+grant execute on function public.prize_list() to anon, authenticated;
 grant execute on function public.register_participant(text) to anon, authenticated;
 grant execute on function public.participant_result(text) to anon, authenticated;
 grant execute on function public.admin_status() to authenticated;

@@ -1,5 +1,6 @@
 (() => {
   const config = window.SANTA_CLOUD_CONFIG ?? {};
+  const participantArea = document.querySelector("#participant-area");
   const form = document.querySelector("#registration-form");
   const nameInput = document.querySelector("#attendee-name");
   const submitButton = document.querySelector("#submit-button");
@@ -18,6 +19,8 @@
   const drawButton = document.querySelector("#draw-button");
   const registrationToggleButton = document.querySelector("#registration-toggle-button");
   const adminResults = document.querySelector("#admin-results");
+  const adminResultRows = document.querySelector("#admin-result-rows");
+  const prizeList = document.querySelector("#prize-list");
   let adminState = null;
 
   const isConfigured =
@@ -52,6 +55,7 @@
   }
 
   storeOAuthSession();
+  participantArea.hidden = Boolean(getAccessToken());
 
   function setStatus(message, isError = false) {
     statusMessage.textContent = message;
@@ -120,6 +124,20 @@
     }
   }
 
+  async function refreshPrizeList() {
+    try {
+      const prizes = await callRpc("prize_list");
+      prizeList.innerHTML = prizes.length
+        ? prizes.map((prize) =>
+          `<li><span>${escapeHtml(prize.name)}</span><strong>× ${escapeHtml(prize.quantity)}</strong></li>`
+        ).join("")
+        : "<li>Nessun premio configurato.</li>";
+    } catch (error) {
+      prizeList.innerHTML = "<li>Elenco premi non disponibile.</li>";
+      console.error("Could not load prize list:", error);
+    }
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     formMessage.hidden = true;
@@ -175,12 +193,18 @@
     const loggedIn = Boolean(getAccessToken());
     adminLoginButton.hidden = loggedIn;
     adminLogoutButton.hidden = !loggedIn;
-    adminPanel.hidden = !loggedIn;
-    if (!loggedIn) return;
+    adminPanel.hidden = true;
+    if (!loggedIn) {
+      participantArea.hidden = false;
+      adminState = null;
+      return;
+    }
 
     try {
       const status = await callRpc("admin_status");
       adminState = status;
+      participantArea.hidden = true;
+      adminPanel.hidden = false;
       adminStatus.textContent = status.draw_completed
         ? `Sorteggio completato · ${status.participants_count} partecipanti`
         : `${status.participants_count} iscritti · iscrizioni ${status.registrations_open ? "aperte" : "chiuse"}`;
@@ -192,11 +216,13 @@
       drawButton.textContent = status.draw_completed
         ? "Sorteggio già completato"
         : "Effettua il sorteggio";
-      if (status.draw_completed) await refreshAdminResults();
+      await refreshAdminResults();
     } catch (error) {
       adminPanel.hidden = true;
       adminLoginButton.hidden = false;
       adminLogoutButton.hidden = true;
+      participantArea.hidden = false;
+      adminState = null;
       console.error("Administrator check failed:", error);
     }
   }
@@ -205,9 +231,11 @@
     try {
       const results = await callRpc("admin_results");
       adminResults.hidden = false;
-      adminResults.innerHTML = results.map((row) =>
-        `<div><span>${escapeHtml(row.display_name)}</span><strong>${escapeHtml(row.gift_name)}</strong></div>`
-      ).join("");
+      adminResultRows.innerHTML = results.length
+        ? results.map((row) =>
+          `<tr><td>${escapeHtml(row.display_name)}</td><td>${escapeHtml(row.gift_name || "Non ancora sorteggiato")}</td></tr>`
+        ).join("")
+        : '<tr><td colspan="2">Nessun partecipante iscritto.</td></tr>';
     } catch (error) {
       adminStatus.textContent = error.message;
     }
@@ -295,8 +323,11 @@
     submitButton.disabled = true;
   } else {
     refreshWorkshopStatus();
+    refreshPrizeList();
     refreshAdmin();
     window.setInterval(refreshWorkshopStatus, 10_000);
+    window.setInterval(refreshPrizeList, 10_000);
+    window.setInterval(refreshAdmin, 10_000);
     window.setInterval(checkParticipantResult, 10_000);
   }
 })();
