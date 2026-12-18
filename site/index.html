@@ -17,29 +17,33 @@
           <span class="brand-mark" aria-hidden="true">✦</span>
           <span>SANTA <span class="brand-light">CLOUD</span></span>
         </a>
-        <span class="event-label"><span class="live-dot"></span> WORKSHOP LIVE</span>
+        <div class="topbar-actions">
+          <span class="event-label"><span class="live-dot"></span> WORKSHOP LIVE</span>
+          <button id="admin-login-button" class="admin-login-button" type="button">Accedi con GitHub</button>
+          <button id="admin-logout-button" class="admin-login-button" type="button" hidden>Esci</button>
+        </div>
       </header>
 
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero-copy">
           <p class="eyebrow">IL LABORATORIO DEI REGALI</p>
           <h1 id="hero-title">La magia del<br><span>cloud</span> è in aria.</h1>
-          <p class="intro">Lascia il tuo nome. Santa Cloud pescherà per te un regalo a sorpresa, direttamente dal laboratorio.</p>
+          <p class="intro">Lascia il tuo nome. Al termine delle iscrizioni, Santa Cloud sorteggerà i regali e ti rivelerà il tuo risultato.</p>
 
           <form id="registration-form" class="registration-form">
             <label for="attendee-name">Come ti chiami?</label>
             <div class="input-row">
               <input id="attendee-name" name="name" type="text" autocomplete="name" minlength="2" maxlength="60" placeholder="Il tuo nome" required>
               <button id="submit-button" type="submit">
-                <span>Pesca il mio regalo</span>
+                <span>Iscrivimi al sorteggio</span>
                 <span class="button-arrow" aria-hidden="true">↗</span>
               </button>
             </div>
-            <p class="form-note">Un solo regalo per nome. La tua sorpresa resta solo tua.</p>
+            <p class="form-note">Un solo ingresso per nome. Il regalo sarà assegnato dall'amministratore.</p>
           </form>
 
           <div id="result-card" class="result-card" role="status" aria-live="polite" hidden>
-            <span class="result-kicker">IL TUO REGALO È…</span>
+            <span class="result-kicker">IL TUO RISULTATO È…</span>
             <span id="gift-name" class="gift-name"></span>
             <span id="result-note" class="result-note"></span>
           </div>
@@ -57,7 +61,7 @@
           <div class="stats">
             <div class="stat">
               <span id="remaining-count" class="stat-number">—</span>
-              <span class="stat-label">regali rimasti</span>
+              <span class="stat-label">regali in palio</span>
             </div>
             <div class="stat-divider"></div>
             <div class="stat">
@@ -69,9 +73,21 @@
           <p id="status-message" class="status-message">Connessione al laboratorio…</p>
           <div class="card-footer">
             <span>🎁</span>
-            <span>Estrazione casuale · inventario condiviso</span>
+          <span>Sorteggio amministrato · risultati protetti</span>
           </div>
         </aside>
+      </section>
+
+      <section id="admin-panel" class="admin-panel" aria-labelledby="admin-title" hidden>
+        <div>
+          <p class="eyebrow">AREA AMMINISTRATORE</p>
+          <h2 id="admin-title">Gestione sorteggio</h2>
+        </div>
+        <div class="admin-actions">
+          <span id="admin-status">Controllo stato…</span>
+          <button id="draw-button" class="draw-button" type="button">Concludi iscrizioni e sorteggia</button>
+        </div>
+        <div id="admin-results" class="admin-results" hidden></div>
       </section>
 
       <footer class="footer">
