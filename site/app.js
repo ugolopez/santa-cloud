@@ -9,7 +9,9 @@
   const giftName = document.querySelector("#gift-name");
   const resultNote = document.querySelector("#result-note");
   const remainingCount = document.querySelector("#remaining-count");
+  const giftCountLabel = document.querySelector("#gift-count-label");
   const participantCount = document.querySelector("#participant-count");
+  const prizeListTitle = document.querySelector("#prize-list-title");
   const stockBar = document.querySelector("#stock-bar");
   const statusMessage = document.querySelector("#status-message");
   const adminLoginButton = document.querySelector("#admin-login-button");
@@ -18,6 +20,7 @@
   const adminPanel = document.querySelector("#admin-panel");
   const adminStatus = document.querySelector("#admin-status");
   const drawButton = document.querySelector("#draw-button");
+  const resetButton = document.querySelector("#reset-button");
   const registrationToggleButton = document.querySelector("#registration-toggle-button");
   const adminResults = document.querySelector("#admin-results");
   const adminResultRows = document.querySelector("#admin-result-rows");
@@ -131,6 +134,8 @@
     remainingCount.textContent = drawCompleted
       ? String(status.remaining_gifts)
       : String(totalGifts);
+    giftCountLabel.textContent = drawCompleted ? "premi rimanenti" : "regali in palio";
+    prizeListTitle.textContent = drawCompleted ? "Premi rimanenti" : "Premi in palio";
     participantCount.textContent = String(participants);
     stockBar.style.width = "0%";
 
@@ -245,6 +250,7 @@
         ? `Sorteggio completato · ${status.participants_count} partecipanti`
         : `${status.participants_count} iscritti · iscrizioni ${status.registrations_open ? "aperte" : "chiuse"}`;
       registrationToggleButton.hidden = status.draw_completed;
+      resetButton.hidden = !status.draw_completed;
       registrationToggleButton.textContent = status.registrations_open
         ? "Chiudi iscrizioni"
         : "Apri iscrizioni";
@@ -403,12 +409,28 @@
       const result = await callRpc("run_draw");
       adminStatus.textContent = `Sorteggio completato · ${result.assigned_count} assegnazioni`;
       await refreshAdmin();
+      await Promise.all([refreshWorkshopStatus(), refreshPrizeList()]);
       if (result.warning) {
         adminStatus.textContent = `${adminStatus.textContent} · Attenzione: ${result.warning}`;
       }
     } catch (error) {
       adminStatus.textContent = error.message;
       drawButton.disabled = false;
+    }
+  });
+
+  resetButton.addEventListener("click", async () => {
+    if (!adminState?.draw_completed) return;
+    if (!confirm("Il reset cancellerà partecipanti e assegnazioni, ripristinerà i premi e riaprirà le iscrizioni. Continuare?")) return;
+
+    resetButton.disabled = true;
+    try {
+      await callRpc("reset_workshop");
+      await Promise.all([refreshAdmin(), refreshWorkshopStatus(), refreshPrizeList()]);
+    } catch (error) {
+      adminStatus.textContent = error.message;
+    } finally {
+      resetButton.disabled = false;
     }
   });
 

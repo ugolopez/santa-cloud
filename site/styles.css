@@ -65,6 +65,22 @@ input {
   padding: 11px 16px;
 }
 
+.reset-button {
+  border: 1px solid rgb(189 75 67 / 35%);
+  border-radius: 999px;
+  background: transparent;
+  color: #a43e37;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 10px 15px;
+}
+
+.reset-button:hover:not(:disabled) {
+  background: #fff3f0;
+}
+
 .admin-login-button:hover,
 .draw-button:hover {
   background: var(--forest-dark);
@@ -72,7 +88,8 @@ input {
 
 .admin-login-button[hidden],
 .admin-panel[hidden],
-.admin-results[hidden] {
+.admin-results[hidden],
+.reset-button[hidden] {
   display: none;
 }
 

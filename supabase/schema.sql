@@ -80,9 +80,12 @@ language sql
 security definer
 set search_path = ''
 as $$
-  select prize.name, prize.initial_stock
+  select prize.name,
+         case when settings.draw_completed then prize.remaining_stock else prize.initial_stock end
   from public.prizes as prize
-  where prize.initial_stock > 0
+  cross join public.event_settings as settings
+  where settings.id = 1
+    and (case when settings.draw_completed then prize.remaining_stock else prize.initial_stock end) > 0
   order by prize.name;
 $$;
 
@@ -366,6 +369,46 @@ begin
 end;
 $$;
 
+create or replace function public.reset_workshop()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Accesso amministratore richiesto.';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
+
+  if not exists (
+    select 1 from public.event_settings
+    where id = 1 and draw_completed
+  ) then
+    raise exception 'Il reset è disponibile solo dopo il sorteggio.';
+  end if;
+
+  delete from public.participants;
+
+  update public.prizes
+  set remaining_stock = initial_stock
+  where remaining_stock is distinct from initial_stock;
+
+  update public.event_settings
+  set registrations_open = true,
+      draw_completed = false,
+      drawn_at = null
+  where id = 1;
+
+  return jsonb_build_object(
+    'registrations_open', true,
+    'draw_completed', false,
+    'participants_count', 0
+  );
+end;
+$$;
+
 revoke all on function public.workshop_status() from public, anon, authenticated;
 revoke all on function public.prize_list() from public, anon, authenticated;
 revoke all on function public.register_participant(text) from public, anon, authenticated;
@@ -374,6 +417,7 @@ revoke all on function public.is_platform_admin() from public, anon, authenticat
 revoke all on function public.admin_status() from public, anon, authenticated;
 revoke all on function public.admin_results() from public, anon, authenticated;
 revoke all on function public.run_draw() from public, anon, authenticated;
+revoke all on function public.reset_workshop() from public, anon, authenticated;
 revoke all on function public.set_registration_state(boolean, boolean) from public, anon, authenticated;
 drop function if exists public.register_and_assign(text);
 grant execute on function public.workshop_status() to anon, authenticated;
@@ -383,4 +427,5 @@ grant execute on function public.participant_result(text) to anon, authenticated
 grant execute on function public.admin_status() to authenticated;
 grant execute on function public.admin_results() to authenticated;
 grant execute on function public.run_draw() to authenticated;
+grant execute on function public.reset_workshop() to authenticated;
 grant execute on function public.set_registration_state(boolean, boolean) to authenticated;

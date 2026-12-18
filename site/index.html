@@ -65,7 +65,7 @@
           <div class="stats">
             <div class="stat">
               <span id="remaining-count" class="stat-number">—</span>
-              <span class="stat-label">regali in palio</span>
+              <span id="gift-count-label" class="stat-label">regali in palio</span>
             </div>
             <div class="stat-divider"></div>
             <div class="stat">
@@ -76,7 +76,7 @@
           <div class="stock-track" aria-hidden="true"><span id="stock-bar"></span></div>
           <p id="status-message" class="status-message">Connessione al laboratorio…</p>
           <div class="prize-list-section">
-            <h3>Premi in palio</h3>
+            <h3 id="prize-list-title">Premi in palio</h3>
             <ul id="prize-list" class="prize-list">
               <li>Caricamento…</li>
             </ul>
@@ -97,6 +97,7 @@
           <span id="admin-status">Controllo stato…</span>
           <button id="registration-toggle-button" class="draw-button" type="button">Chiudi iscrizioni</button>
           <button id="draw-button" class="draw-button" type="button">Effettua il sorteggio</button>
+          <button id="reset-button" class="reset-button" type="button" hidden>Resetta evento</button>
         </div>
         <div id="admin-results" class="admin-results" hidden>
           <h3>Partecipanti e risultati</h3>
