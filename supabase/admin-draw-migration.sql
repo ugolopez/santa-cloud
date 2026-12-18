@@ -33,14 +33,14 @@ alter table public.admin_users enable row level security;
 revoke all on public.event_settings, public.admin_users from anon, authenticated;
 
 update public.event_settings
-set registrations_open = false,
-    draw_completed = case
-      when exists (
-        select 1 from public.participants
-        where prize_id is not null
-      ) then true
-      else false
-    end,
+set registrations_open = not exists (
+      select 1 from public.participants
+      where prize_id is not null
+    ),
+    draw_completed = exists (
+      select 1 from public.participants
+      where prize_id is not null
+    ),
     drawn_at = case
       when exists (
         select 1 from public.participants
