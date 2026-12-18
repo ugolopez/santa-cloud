@@ -14,6 +14,7 @@
   const statusMessage = document.querySelector("#status-message");
   const adminLoginButton = document.querySelector("#admin-login-button");
   const adminLogoutButton = document.querySelector("#admin-logout-button");
+  const adminMessage = document.querySelector("#admin-message");
   const adminPanel = document.querySelector("#admin-panel");
   const adminStatus = document.querySelector("#admin-status");
   const drawButton = document.querySelector("#draw-button");
@@ -42,10 +43,31 @@
   }
 
   function storeOAuthSession() {
-    if (!window.location.hash.startsWith("#")) return;
-    const params = new URLSearchParams(window.location.hash.slice(1));
+    const hash = window.location.hash;
+    const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : "");
+    const oauthError = params.get("error_description") || params.get("error");
+    if (oauthError) {
+      adminMessage.textContent = `Accesso GitHub non riuscito: ${oauthError}`;
+      adminMessage.hidden = false;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      return;
+    }
+
+    if (!hash.startsWith("#")) {
+      if (new URLSearchParams(window.location.search).has("code")) {
+        adminMessage.textContent = "Supabase ha restituito un codice OAuth invece della sessione attesa. Verifica la configurazione del provider GitHub.";
+        adminMessage.hidden = false;
+      }
+      return;
+    }
+
     const accessToken = params.get("access_token");
-    if (!accessToken) return;
+    if (!accessToken) {
+      adminMessage.textContent = "Il ritorno da GitHub non contiene una sessione di accesso. Verifica la configurazione OAuth in Supabase.";
+      adminMessage.hidden = false;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      return;
+    }
     localStorage.setItem("santa-cloud-session", JSON.stringify({
       access_token: accessToken,
       refresh_token: params.get("refresh_token"),
@@ -64,23 +86,36 @@
 
   async function callRpc(functionName, payload = {}) {
     const accessToken = getAccessToken();
-    const response = await fetch(
-      `${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/${functionName}`,
-      {
-        method: "POST",
-        headers: {
-          apikey: config.supabaseAnonKey,
-          Authorization: `Bearer ${accessToken || config.supabaseAnonKey}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(payload)
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
+
+    try {
+      const response = await fetch(
+        `${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/${functionName}`,
+        {
+          method: "POST",
+          headers: {
+            apikey: config.supabaseAnonKey,
+            Authorization: `Bearer ${accessToken || config.supabaseAnonKey}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.message || result?.details || "Richiesta non riuscita.");
       }
-    );
-    const result = await response.json().catch(() => null);
-    if (!response.ok) {
-      throw new Error(result?.message || result?.details || "Richiesta non riuscita.");
+      return result;
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new Error("Supabase non ha risposto entro 15 secondi.");
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timeoutId);
     }
-    return result;
   }
 
   function updateWorkshopStatus(status) {
@@ -133,7 +168,7 @@
         ).join("")
         : "<li>Nessun premio configurato.</li>";
     } catch (error) {
-      prizeList.innerHTML = "<li>Elenco premi non disponibile.</li>";
+      prizeList.innerHTML = `<li>Elenco premi non disponibile: ${escapeHtml(error.message)}</li>`;
       console.error("Could not load prize list:", error);
     }
   }
@@ -203,6 +238,7 @@
     try {
       const status = await callRpc("admin_status");
       adminState = status;
+      adminMessage.hidden = true;
       participantArea.hidden = true;
       adminPanel.hidden = false;
       adminStatus.textContent = status.draw_completed
@@ -223,6 +259,8 @@
       adminLogoutButton.hidden = true;
       participantArea.hidden = false;
       adminState = null;
+      adminMessage.textContent = `Accesso amministratore non riuscito: ${error.message} Verifica che il database abbia lo schema aggiornato e che l'email GitHub in admin_users corrisponda a quella dell'account.`;
+      adminMessage.hidden = false;
       console.error("Administrator check failed:", error);
     }
   }
@@ -248,6 +286,7 @@
   }
 
   adminLoginButton.addEventListener("click", async () => {
+    adminMessage.hidden = true;
     const redirectTo = encodeURIComponent(window.location.href.split(/[?#]/)[0]);
     window.location.assign(
       `${config.supabaseUrl.replace(/\/$/, "")}/auth/v1/authorize?provider=github&redirect_to=${redirectTo}`
@@ -256,6 +295,7 @@
 
   adminLogoutButton.addEventListener("click", () => {
     localStorage.removeItem("santa-cloud-session");
+    adminMessage.hidden = true;
     refreshAdmin();
   });
 

@@ -76,6 +76,17 @@ input {
   display: none;
 }
 
+.admin-message {
+  margin: 8px 0 0;
+  padding: 12px 16px;
+  border: 1px solid rgb(189 75 67 / 24%);
+  border-radius: 8px;
+  background: #fff3f0;
+  color: #8d302a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .admin-panel {
   display: grid;
   grid-template-columns: 1fr auto;
