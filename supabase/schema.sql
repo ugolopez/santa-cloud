@@ -32,8 +32,12 @@ on conflict (id) do nothing;
 
 create table if not exists public.admin_users (
   github_username text primary key,
+  github_email text,
   created_at timestamptz not null default now()
 );
+
+alter table public.admin_users
+  add column if not exists github_email text;
 
 insert into public.admin_users (github_username)
 values ('ugolopez')
@@ -149,10 +153,12 @@ as $$
     select 1
     from public.admin_users as admin
     where auth.uid() is not null
+      and lower(admin.github_username) = 'ugolopez'
       and lower(admin.github_username) in (
         lower(coalesce(auth.jwt()->'user_metadata'->>'user_name', '')),
         lower(coalesce(auth.jwt()->'user_metadata'->>'preferred_username', ''))
       )
+      and lower(coalesce(admin.github_email, '')) = lower(coalesce(auth.jwt()->>'email', ''))
   );
 $$;
 

@@ -20,8 +20,12 @@ on conflict (id) do nothing;
 
 create table if not exists public.admin_users (
   github_username text primary key,
+  github_email text,
   created_at timestamptz not null default now()
 );
+
+alter table public.admin_users
+  add column if not exists github_email text;
 
 insert into public.admin_users (github_username)
 values ('ugolopez')

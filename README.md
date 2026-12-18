@@ -6,6 +6,13 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i regali
 
 1. Crea un progetto gratuito su [Supabase](https://supabase.com/).
 2. In **SQL Editor**, esegui [`supabase/schema.sql`](supabase/schema.sql). L'inventario iniziale contiene Zaino, Felpa, Polo e T-shirt (1 ciascuno) e Penna (2). Per un database già esistente, esegui prima [`supabase/admin-draw-migration.sql`](supabase/admin-draw-migration.sql), poi `schema.sql`.
+   Associa l'email dell'account GitHub dell'amministratore nel database (non inserirla nel repository):
+
+   ```sql
+   update public.admin_users
+   set github_email = 'EMAIL_ASSOCIATA_ALL_ACCOUNT_GITHUB'
+   where github_username = 'ugolopez';
+   ```
 3. In **Project Settings → API**, copia il Project URL e la chiave **anon/public** in `site/config.js`. La chiave `service_role` non deve mai essere inserita nel sito.
 4. In locale, servi la cartella `site` con un server statico (ad esempio `python3 -m http.server 8000 --directory site`) e apri `http://localhost:8000`.
 5. In Supabase, abilita il provider GitHub in **Authentication → Providers** e inserisci la Callback URL mostrata da Supabase nella GitHub OAuth App.
@@ -16,7 +23,7 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i regali
 
 Le iscrizioni vengono raccolte dalla funzione `register_participant`, che normalizza i nomi e impedisce duplicati. Nessun regalo viene assegnato durante l'iscrizione.
 
-L'amministratore autorizzato con l'username GitHub `ugolopez` accede dal pulsante presente nella pagina, visualizza il numero di iscritti e può aprire o chiudere le iscrizioni indipendentemente dal sorteggio. Il sorteggio viene avviato dall'amministratore; se le iscrizioni sono ancora aperte, il sito chiede prima di chiuderle. La funzione `run_draw` usa un lock transazionale per assegnare in modo casuale ogni unità disponibile ai partecipanti. Il sorteggio viene impedito se le iscrizioni sono aperte o se non ci sono iscritti. Se gli iscritti sono meno dei premi disponibili, viene mostrato un avviso prima di procedere.
+L'unico amministratore è l'account GitHub con username `ugolopez` e email corrispondente a `admin_users.github_email`. L'amministratore visualizza il numero di iscritti e può aprire o chiudere le iscrizioni indipendentemente dal sorteggio. Il sorteggio viene avviato dall'amministratore; se le iscrizioni sono ancora aperte, il sito chiede prima di chiuderle. La funzione `run_draw` usa un lock transazionale per assegnare in modo casuale ogni unità disponibile ai partecipanti. Il sorteggio viene impedito se le iscrizioni sono aperte o se non ci sono iscritti. Se gli iscritti sono meno dei premi disponibili, viene mostrato un avviso prima di procedere.
 
 Il sito mostra il numero di partecipanti senza pubblicare i nomi. Dopo il sorteggio, ogni persona può digitare di nuovo il proprio nome e vedere il regalo assegnato. L'elenco completo è visibile solo all'amministratore autenticato.
 
