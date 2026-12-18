@@ -200,7 +200,7 @@ $$;
 
 drop function if exists public.set_registration_state(boolean);
 
-create function public.set_registration_state(
+create or replace function public.set_registration_state(
   p_open boolean,
   p_clear_participants boolean default false
 )
