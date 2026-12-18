@@ -134,7 +134,7 @@
     remainingCount.textContent = drawCompleted
       ? String(status.remaining_gifts)
       : String(totalGifts);
-    giftCountLabel.textContent = drawCompleted ? "regali ancora in palio" : "regali in palio";
+    giftCountLabel.textContent = drawCompleted ? "premi ancora in palio" : "regali in palio";
     prizeListTitle.textContent = drawCompleted ? "Premi ancora in palio" : "Premi in palio";
     participantCount.textContent = String(participants);
     stockBar.style.width = "0%";
