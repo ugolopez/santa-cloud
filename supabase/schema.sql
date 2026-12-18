@@ -198,7 +198,12 @@ begin
 end;
 $$;
 
-create or replace function public.set_registration_state(p_open boolean)
+drop function if exists public.set_registration_state(boolean);
+
+create function public.set_registration_state(
+  p_open boolean,
+  p_clear_participants boolean default false
+)
 returns jsonb
 language plpgsql
 security definer
@@ -209,6 +214,16 @@ begin
     raise exception 'Accesso amministratore richiesto.';
   end if;
 
+  if p_open is null or p_clear_participants is null then
+    raise exception 'Stato delle iscrizioni non valido.';
+  end if;
+
+  if p_clear_participants and not p_open then
+    raise exception 'I partecipanti possono essere cancellati solo riaprendo le iscrizioni.';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
+
   if exists (
     select 1 from public.event_settings
     where id = 1 and draw_completed
@@ -216,11 +231,20 @@ begin
     raise exception 'Non è possibile modificare le iscrizioni dopo il sorteggio.';
   end if;
 
+  if p_open and p_clear_participants then
+    delete from public.participants;
+    update public.prizes
+    set remaining_stock = initial_stock;
+  end if;
+
   update public.event_settings
   set registrations_open = p_open
   where id = 1;
 
-  return jsonb_build_object('registrations_open', p_open);
+  return jsonb_build_object(
+    'registrations_open', p_open,
+    'participants_count', (select count(*) from public.participants)
+  );
 end;
 $$;
 
@@ -338,7 +362,7 @@ revoke all on function public.is_platform_admin() from public, anon, authenticat
 revoke all on function public.admin_status() from public, anon, authenticated;
 revoke all on function public.admin_results() from public, anon, authenticated;
 revoke all on function public.run_draw() from public, anon, authenticated;
-revoke all on function public.set_registration_state(boolean) from public, anon, authenticated;
+revoke all on function public.set_registration_state(boolean, boolean) from public, anon, authenticated;
 drop function if exists public.register_and_assign(text);
 grant execute on function public.workshop_status() to anon, authenticated;
 grant execute on function public.prize_list() to anon, authenticated;
@@ -347,4 +371,4 @@ grant execute on function public.participant_result(text) to anon, authenticated
 grant execute on function public.admin_status() to authenticated;
 grant execute on function public.admin_results() to authenticated;
 grant execute on function public.run_draw() to authenticated;
-grant execute on function public.set_registration_state(boolean) to authenticated;
+grant execute on function public.set_registration_state(boolean, boolean) to authenticated;

@@ -262,12 +262,26 @@
   registrationToggleButton.addEventListener("click", async () => {
     if (!adminState || adminState.draw_completed) return;
     const openRegistrations = !adminState.registrations_open;
-    const action = openRegistrations ? "Aprire" : "Chiudere";
-    if (!confirm(`${action} le iscrizioni ora?`)) return;
+    let clearParticipants = false;
+
+    if (openRegistrations) {
+      clearParticipants = confirm(
+        "Vuoi cancellare i partecipanti già iscritti? Premi OK per cancellarli oppure Annulla per mantenerli."
+      );
+      const choice = clearParticipants
+        ? "riaprire le iscrizioni e cancellare tutti i partecipanti esistenti"
+        : "riaprire le iscrizioni mantenendo i partecipanti esistenti";
+      if (!confirm(`Confermi di ${choice}?`)) return;
+    } else if (!confirm("Chiudere le iscrizioni ora?")) {
+      return;
+    }
 
     registrationToggleButton.disabled = true;
     try {
-      await callRpc("set_registration_state", { p_open: openRegistrations });
+      await callRpc("set_registration_state", {
+        p_open: openRegistrations,
+        p_clear_participants: clearParticipants
+      });
       await refreshAdmin();
     } catch (error) {
       adminStatus.textContent = error.message;
@@ -282,7 +296,10 @@
     if (adminState.registrations_open) {
       if (!confirm("Le iscrizioni sono ancora aperte. Vuoi chiuderle prima di effettuare il sorteggio?")) return;
       try {
-        await callRpc("set_registration_state", { p_open: false });
+        await callRpc("set_registration_state", {
+          p_open: false,
+          p_clear_participants: false
+        });
         await refreshAdmin();
       } catch (error) {
         adminStatus.textContent = error.message;
