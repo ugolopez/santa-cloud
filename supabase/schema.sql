@@ -170,12 +170,39 @@ begin
   return (
     select jsonb_build_object(
       'participants_count', (select count(*) from public.participants),
+      'total_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
       'registrations_open', s.registrations_open,
       'draw_completed', s.draw_completed
     )
     from public.event_settings as s
     where s.id = 1
   );
+end;
+$$;
+
+create or replace function public.set_registration_state(p_open boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Accesso amministratore richiesto.';
+  end if;
+
+  if exists (
+    select 1 from public.event_settings
+    where id = 1 and draw_completed
+  ) then
+    raise exception 'Non è possibile modificare le iscrizioni dopo il sorteggio.';
+  end if;
+
+  update public.event_settings
+  set registrations_open = p_open
+  where id = 1;
+
+  return jsonb_build_object('registrations_open', p_open);
 end;
 $$;
 
@@ -229,6 +256,13 @@ begin
     raise exception 'Non ci sono partecipanti da sorteggiare.';
   end if;
 
+  if exists (
+    select 1 from public.event_settings
+    where id = 1 and registrations_open
+  ) then
+    raise exception 'Chiudi le iscrizioni prima di effettuare il sorteggio.';
+  end if;
+
   if v_participants > v_units then
     raise exception 'Ci sono più partecipanti (%) dei regali disponibili (%).', v_participants, v_units;
   end if;
@@ -266,7 +300,15 @@ begin
       drawn_at = pg_catalog.now()
   where id = 1;
 
-  return jsonb_build_object('assigned_count', v_assigned, 'draw_completed', true);
+  return jsonb_build_object(
+    'assigned_count', v_assigned,
+    'draw_completed', true,
+    'warning', case
+      when v_participants < v_units
+      then 'Ci sono meno iscritti dei premi disponibili.'
+      else null
+    end
+  );
 end;
 $$;
 
@@ -277,6 +319,7 @@ revoke all on function public.is_platform_admin() from public, anon, authenticat
 revoke all on function public.admin_status() from public, anon, authenticated;
 revoke all on function public.admin_results() from public, anon, authenticated;
 revoke all on function public.run_draw() from public, anon, authenticated;
+revoke all on function public.set_registration_state(boolean) from public, anon, authenticated;
 drop function if exists public.register_and_assign(text);
 grant execute on function public.workshop_status() to anon, authenticated;
 grant execute on function public.register_participant(text) to anon, authenticated;
@@ -284,3 +327,4 @@ grant execute on function public.participant_result(text) to anon, authenticated
 grant execute on function public.admin_status() to authenticated;
 grant execute on function public.admin_results() to authenticated;
 grant execute on function public.run_draw() to authenticated;
+grant execute on function public.set_registration_state(boolean) to authenticated;

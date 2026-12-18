@@ -16,7 +16,7 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i regali
 
 Le iscrizioni vengono raccolte dalla funzione `register_participant`, che normalizza i nomi e impedisce duplicati. Nessun regalo viene assegnato durante l'iscrizione.
 
-L'amministratore autorizzato con l'username GitHub `ugolopez` accede dal pulsante presente nella pagina, visualizza il numero di iscritti e preme **Concludi iscrizioni e sorteggia**. La funzione `run_draw` chiude le iscrizioni e usa un lock transazionale per assegnare in modo casuale ogni unità disponibile ai partecipanti. Il sorteggio viene impedito se i partecipanti sono più dei regali disponibili.
+L'amministratore autorizzato con l'username GitHub `ugolopez` accede dal pulsante presente nella pagina, visualizza il numero di iscritti e può aprire o chiudere le iscrizioni indipendentemente dal sorteggio. Il sorteggio viene avviato dall'amministratore; se le iscrizioni sono ancora aperte, il sito chiede prima di chiuderle. La funzione `run_draw` usa un lock transazionale per assegnare in modo casuale ogni unità disponibile ai partecipanti. Il sorteggio viene impedito se le iscrizioni sono aperte o se non ci sono iscritti. Se gli iscritti sono meno dei premi disponibili, viene mostrato un avviso prima di procedere.
 
 Il sito mostra il numero di partecipanti senza pubblicare i nomi. Dopo il sorteggio, ogni persona può digitare di nuovo il proprio nome e vedere il regalo assegnato. L'elenco completo è visibile solo all'amministratore autenticato.
 

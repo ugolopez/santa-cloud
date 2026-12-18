@@ -16,7 +16,9 @@
   const adminPanel = document.querySelector("#admin-panel");
   const adminStatus = document.querySelector("#admin-status");
   const drawButton = document.querySelector("#draw-button");
+  const registrationToggleButton = document.querySelector("#registration-toggle-button");
   const adminResults = document.querySelector("#admin-results");
+  let adminState = null;
 
   const isConfigured =
     typeof config.supabaseUrl === "string" &&
@@ -178,13 +180,18 @@
 
     try {
       const status = await callRpc("admin_status");
+      adminState = status;
       adminStatus.textContent = status.draw_completed
         ? `Sorteggio completato · ${status.participants_count} partecipanti`
         : `${status.participants_count} iscritti · iscrizioni ${status.registrations_open ? "aperte" : "chiuse"}`;
+      registrationToggleButton.hidden = status.draw_completed;
+      registrationToggleButton.textContent = status.registrations_open
+        ? "Chiudi iscrizioni"
+        : "Apri iscrizioni";
       drawButton.disabled = status.draw_completed;
       drawButton.textContent = status.draw_completed
         ? "Sorteggio già completato"
-        : "Concludi iscrizioni e sorteggia";
+        : "Effettua il sorteggio";
       if (status.draw_completed) await refreshAdminResults();
     } catch (error) {
       adminPanel.hidden = true;
@@ -224,13 +231,57 @@
     refreshAdmin();
   });
 
+  registrationToggleButton.addEventListener("click", async () => {
+    if (!adminState || adminState.draw_completed) return;
+    const openRegistrations = !adminState.registrations_open;
+    const action = openRegistrations ? "Aprire" : "Chiudere";
+    if (!confirm(`${action} le iscrizioni ora?`)) return;
+
+    registrationToggleButton.disabled = true;
+    try {
+      await callRpc("set_registration_state", { p_open: openRegistrations });
+      await refreshAdmin();
+    } catch (error) {
+      adminStatus.textContent = error.message;
+    } finally {
+      registrationToggleButton.disabled = false;
+    }
+  });
+
   drawButton.addEventListener("click", async () => {
-    if (!confirm("Chiudere le iscrizioni ed effettuare il sorteggio ora?")) return;
+    if (!adminState || adminState.draw_completed) return;
+
+    if (adminState.registrations_open) {
+      if (!confirm("Le iscrizioni sono ancora aperte. Vuoi chiuderle prima di effettuare il sorteggio?")) return;
+      try {
+        await callRpc("set_registration_state", { p_open: false });
+        await refreshAdmin();
+      } catch (error) {
+        adminStatus.textContent = error.message;
+        return;
+      }
+    }
+
+    if (Number(adminState.participants_count) === 0) {
+      alert("Il sorteggio non può essere effettuato: non ci sono iscritti.");
+      await refreshAdmin();
+      return;
+    }
+
+    if (Number(adminState.participants_count) < Number(adminState.total_gifts)) {
+      if (!confirm("Attenzione: ci sono meno iscritti dei premi disponibili. Procedere comunque con il sorteggio?")) return;
+    }
+
+    if (!confirm("Effettuare il sorteggio ora?")) return;
+
     drawButton.disabled = true;
     try {
       const result = await callRpc("run_draw");
       adminStatus.textContent = `Sorteggio completato · ${result.assigned_count} assegnazioni`;
       await refreshAdmin();
+      if (result.warning) {
+        adminStatus.textContent = `${adminStatus.textContent} · Attenzione: ${result.warning}`;
+      }
     } catch (error) {
       adminStatus.textContent = error.message;
       drawButton.disabled = false;
