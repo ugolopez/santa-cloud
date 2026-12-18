@@ -67,7 +67,7 @@ input {
 
 .admin-login-button:hover,
 .draw-button:hover {
-  background: var(--green);
+  background: var(--forest-dark);
 }
 
 .admin-login-button[hidden],

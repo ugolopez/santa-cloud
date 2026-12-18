@@ -234,7 +234,8 @@ begin
   if p_open and p_clear_participants then
     delete from public.participants;
     update public.prizes
-    set remaining_stock = initial_stock;
+    set remaining_stock = initial_stock
+    where remaining_stock is distinct from initial_stock;
   end if;
 
   update public.event_settings
@@ -309,8 +310,13 @@ begin
     raise exception 'Ci sono più partecipanti (%) dei regali disponibili (%).', v_participants, v_units;
   end if;
 
-  update public.participants set prize_id = null;
-  update public.prizes set remaining_stock = initial_stock;
+  update public.participants
+  set prize_id = null
+  where prize_id is not null;
+
+  update public.prizes
+  set remaining_stock = initial_stock
+  where remaining_stock is distinct from initial_stock;
 
   with shuffled_participants as (
     select id, row_number() over (order by pg_catalog.random()) as rn
@@ -334,6 +340,12 @@ begin
   set remaining_stock = prize.initial_stock - (
     select count(*) from public.participants as attendee
     where attendee.prize_id = prize.id
+  )
+  where prize.remaining_stock is distinct from (
+    prize.initial_stock - (
+      select count(*) from public.participants as attendee
+      where attendee.prize_id = prize.id
+    )
   );
 
   update public.event_settings

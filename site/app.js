@@ -145,7 +145,7 @@
     } else {
       submitButton.disabled = false;
       nameInput.disabled = false;
-      setStatus("Laboratorio connesso · aggiornato ogni 10 s");
+      setStatus("Laboratorio connesso");
     }
   }
 
@@ -293,10 +293,49 @@
     );
   });
 
-  adminLogoutButton.addEventListener("click", () => {
-    localStorage.removeItem("santa-cloud-session");
-    adminMessage.hidden = true;
-    refreshAdmin();
+  adminLogoutButton.addEventListener("click", async () => {
+    const accessToken = getAccessToken();
+    adminLogoutButton.disabled = true;
+    let logoutError = null;
+
+    try {
+      if (accessToken) {
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
+        try {
+          const response = await fetch(
+            `${config.supabaseUrl.replace(/\/$/, "")}/auth/v1/logout`,
+            {
+              method: "POST",
+              headers: {
+                apikey: config.supabaseAnonKey,
+                Authorization: `Bearer ${accessToken}`
+              },
+              signal: controller.signal
+            }
+          );
+          if (!response.ok) {
+            const result = await response.json().catch(() => null);
+            throw new Error(result?.message || "Supabase non ha terminato la sessione.");
+          }
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
+      }
+    } catch (error) {
+      logoutError = error.name === "AbortError"
+        ? new Error("Supabase non ha risposto durante la disconnessione.")
+        : error;
+    } finally {
+      localStorage.removeItem("santa-cloud-session");
+      adminMessage.hidden = true;
+      await refreshAdmin();
+      if (logoutError) {
+        adminMessage.textContent = `Disconnessione locale completata, ma Supabase non ha revocato la sessione: ${logoutError.message}`;
+        adminMessage.hidden = false;
+      }
+      adminLogoutButton.disabled = false;
+    }
   });
 
   registrationToggleButton.addEventListener("click", async () => {
@@ -382,9 +421,5 @@
     refreshWorkshopStatus();
     refreshPrizeList();
     refreshAdmin();
-    window.setInterval(refreshWorkshopStatus, 10_000);
-    window.setInterval(refreshPrizeList, 10_000);
-    window.setInterval(refreshAdmin, 10_000);
-    window.setInterval(checkParticipantResult, 10_000);
   }
 })();
