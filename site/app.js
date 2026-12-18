@@ -26,6 +26,7 @@
   const adminResultRows = document.querySelector("#admin-result-rows");
   const prizeList = document.querySelector("#prize-list");
   let adminState = null;
+  let adminRefreshTimer = null;
 
   const isConfigured =
     typeof config.supabaseUrl === "string" &&
@@ -42,6 +43,19 @@
       return JSON.parse(localStorage.getItem("santa-cloud-session") ?? "null")?.access_token || null;
     } catch {
       return null;
+    }
+  }
+
+  function startAdminPolling() {
+    if (adminRefreshTimer === null) {
+      adminRefreshTimer = window.setInterval(refreshAdmin, 10_000);
+    }
+  }
+
+  function stopAdminPolling() {
+    if (adminRefreshTimer !== null) {
+      window.clearInterval(adminRefreshTimer);
+      adminRefreshTimer = null;
     }
   }
 
@@ -194,8 +208,9 @@
     submitButton.querySelector("span:first-child").textContent = "Mi iscrivo…";
 
     try {
+      const attendeeName = nameInput.value.trim();
       const result = await callRpc("register_participant", {
-        p_name: nameInput.value.trim()
+        p_name: attendeeName
       });
 
       giftName.textContent = "Iscrizione confermata";
@@ -203,6 +218,7 @@
         ? "Questo nome era già iscritto. Il risultato comparirà dopo il sorteggio."
         : "Sei nella lista. Il risultato comparirà dopo il sorteggio.";
       resultCard.hidden = false;
+      nameInput.value = "";
       updateWorkshopStatus(result);
     } catch (error) {
       formMessage.textContent = error.message || "Non è stato possibile completare l'iscrizione.";
@@ -235,6 +251,7 @@
     adminLogoutButton.hidden = !loggedIn;
     adminPanel.hidden = true;
     if (!loggedIn) {
+      stopAdminPolling();
       participantArea.hidden = false;
       adminState = null;
       return;
@@ -259,7 +276,9 @@
         ? "Sorteggio già completato"
         : "Effettua il sorteggio";
       await refreshAdminResults();
+      startAdminPolling();
     } catch (error) {
+      stopAdminPolling();
       adminPanel.hidden = true;
       adminLoginButton.hidden = false;
       adminLogoutButton.hidden = true;
