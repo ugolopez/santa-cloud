@@ -267,6 +267,7 @@
       adminPanel.hidden = false;
       registrationToggleButton.hidden = status.draw_completed;
       resetButton.hidden = !status.draw_completed;
+      refreshAdminButton.disabled = status.draw_completed;
       registrationToggleButton.textContent = status.registrations_open
         ? "Chiudi iscrizioni"
         : "Apri iscrizioni";
@@ -336,18 +337,11 @@
           }
         }
       );
-      realtimeClient.realtime.setAuth(getAccessToken());
-
       const channel = realtimeClient
-        .channel("participants", { config: { private: true } })
+        .channel("participants", { config: { private: false } })
         .on(
           "broadcast",
           { event: "participant_change" },
-          scheduleAdminRefresh
-        )
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "participants" },
           scheduleAdminRefresh
         );
       participantRealtimeChannel = channel;
@@ -357,12 +351,13 @@
           setAdminStatus("");
           scheduleAdminRefresh();
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          setAdminStatus("Aggiornamento automatico non disponibile, usa Aggiorna dati");
+          const reason = error?.message || status;
+          setAdminStatus(`Aggiornamento automatico non disponibile: ${reason}`);
           console.error("Supabase Realtime subscription failed:", error);
         }
       });
     } catch (error) {
-      setAdminStatus("Aggiornamento automatico non disponibile, usa Aggiorna dati");
+      setAdminStatus(`Aggiornamento automatico non disponibile: ${error.message}`);
       console.error("Could not start Supabase Realtime:", error);
     }
   }
@@ -446,7 +441,7 @@
     try {
       await refreshAdmin();
     } finally {
-      refreshAdminButton.disabled = false;
+      refreshAdminButton.disabled = Boolean(adminState?.draw_completed);
     }
   });
 

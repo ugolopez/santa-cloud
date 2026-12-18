@@ -215,27 +215,6 @@ begin
 end;
 $$;
 
-do $$
-begin
-  if not exists (
-    select 1
-    from pg_catalog.pg_policies
-    where schemaname = 'realtime'
-      and tablename = 'messages'
-      and policyname = 'admin_receive_participant_changes'
-  ) then
-    create policy admin_receive_participant_changes
-      on realtime.messages
-      for select
-      to authenticated
-      using (
-        realtime.topic() = 'participants'
-        and public.is_platform_admin()
-      );
-  end if;
-end;
-$$;
-
 create or replace function public.broadcast_participant_changes()
 returns trigger
 language plpgsql
@@ -247,7 +226,7 @@ begin
     payload => '{}'::jsonb,
     event => 'participant_change',
     topic => 'participants',
-    private => true
+    private => false
   );
   return null;
 end;
