@@ -240,6 +240,11 @@
     }
   }
 
+  nameInput.addEventListener("input", () => {
+    resultCard.hidden = true;
+    formMessage.hidden = true;
+  });
+
   async function refreshAdmin() {
     const loggedIn = Boolean(getAccessToken());
     adminLoginButton.hidden = loggedIn;
