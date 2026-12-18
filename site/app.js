@@ -3,7 +3,12 @@
   const participantArea = document.querySelector("#participant-area");
   const form = document.querySelector("#registration-form");
   const nameInput = document.querySelector("#attendee-name");
+  const emailInput = document.querySelector("#attendee-email");
+  const verificationFields = document.querySelector("#verification-fields");
+  const verificationCodeInput = document.querySelector("#verification-code");
+  const changeEmailButton = document.querySelector("#change-email-button");
   const submitButton = document.querySelector("#submit-button");
+  const submitButtonLabel = submitButton.querySelector("span:first-child");
   const formMessage = document.querySelector("#form-message");
   const resultCard = document.querySelector("#result-card");
   const giftName = document.querySelector("#gift-name");
@@ -29,8 +34,13 @@
   const consolationMessage = "Peccato, non hai vinto. Ritenta, sarai più fortunato!";
   let adminState = null;
   let realtimeClient = null;
+  let participantAuthClient = null;
   let participantRealtimeChannel = null;
   let participantRefreshTimeout = null;
+  let signupStep = "details";
+  let pendingRegistration = null;
+  let registrationAllowed = true;
+  let registrationSubmitting = false;
 
   const isConfigured =
     typeof config.supabaseUrl === "string" &&
@@ -48,6 +58,45 @@
     } catch {
       return null;
     }
+  }
+
+  function getParticipantAuthClient() {
+    if (typeof window.supabase?.createClient !== "function") {
+      throw new Error("Il servizio di verifica email non è disponibile");
+    }
+
+    participantAuthClient = participantAuthClient || window.supabase.createClient(
+      config.supabaseUrl,
+      config.supabaseAnonKey,
+      {
+        auth: {
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          persistSession: false
+        }
+      }
+    );
+    return participantAuthClient;
+  }
+
+  function updateSignupControls() {
+    const detailsStep = signupStep === "details";
+    nameInput.disabled = !registrationAllowed || registrationSubmitting || !detailsStep;
+    emailInput.disabled = !registrationAllowed || registrationSubmitting || !detailsStep;
+    verificationCodeInput.disabled = !registrationAllowed || registrationSubmitting || detailsStep;
+    submitButton.disabled = !registrationAllowed || registrationSubmitting;
+    changeEmailButton.disabled = registrationSubmitting;
+  }
+
+  function setSignupStep(step) {
+    signupStep = step;
+    const verifying = step === "verification";
+    verificationFields.hidden = !verifying;
+    verificationCodeInput.required = verifying;
+    submitButtonLabel.textContent = verifying
+      ? "Conferma email e iscrivimi"
+      : "Invia codice";
+    updateSignupControls();
   }
 
   function storeOAuthSession() {
@@ -97,8 +146,7 @@
     adminStatus.hidden = !message;
   }
 
-  async function callRpc(functionName, payload = {}) {
-    const accessToken = getAccessToken();
+  async function callRpc(functionName, payload = {}, accessToken = getAccessToken()) {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
 
@@ -148,18 +196,14 @@
     prizeListTitle.textContent = drawCompleted ? "Premi ancora in palio" : "Premi in palio";
     participantCount.textContent = String(participants);
     stockBar.style.width = "0%";
+    registrationAllowed = !drawCompleted && registrationsOpen;
+    updateSignupControls();
 
     if (drawCompleted) {
       setStatus("Sorteggio completato");
-      submitButton.disabled = true;
-      nameInput.disabled = true;
     } else if (!registrationsOpen) {
       setStatus("Le iscrizioni sono chiuse");
-      submitButton.disabled = true;
-      nameInput.disabled = true;
     } else {
-      submitButton.disabled = false;
-      nameInput.disabled = false;
       setStatus("Iscrizioni aperte");
     }
   }
@@ -199,30 +243,86 @@
       return;
     }
 
-    submitButton.disabled = true;
-    nameInput.disabled = true;
-    submitButton.querySelector("span:first-child").textContent = "Mi iscrivo…";
+    registrationSubmitting = true;
+    updateSignupControls();
+    let verifiedAuthClient = null;
+    let otpVerified = false;
 
     try {
-      const attendeeName = nameInput.value.trim();
-      const result = await callRpc("register_participant", {
-        p_name: attendeeName
+      if (signupStep === "details") {
+        const attendeeName = nameInput.value.trim();
+        const attendeeEmail = emailInput.value.trim().toLowerCase();
+        const { error } = await getParticipantAuthClient().auth.signInWithOtp({
+          email: attendeeEmail,
+          options: { shouldCreateUser: true }
+        });
+        if (error) throw error;
+
+        pendingRegistration = { name: attendeeName, email: attendeeEmail };
+        verificationCodeInput.value = "";
+        setSignupStep("verification");
+        formMessage.textContent = `Codice inviato a ${attendeeEmail}, inseriscilo per completare l'iscrizione`;
+        formMessage.hidden = false;
+        return;
+      }
+
+      if (!pendingRegistration) {
+        throw new Error("Inserisci di nuovo nome ed email per ricevere un codice");
+      }
+
+      verifiedAuthClient = getParticipantAuthClient();
+      const { data, error } = await verifiedAuthClient.auth.verifyOtp({
+        email: pendingRegistration.email,
+        token: verificationCodeInput.value.trim(),
+        type: "email"
       });
+      if (error) throw error;
+      otpVerified = true;
+
+      const accessToken = data.session?.access_token;
+      if (!accessToken) {
+        throw new Error("La verifica email non ha restituito una sessione valida");
+      }
+
+      const result = await callRpc(
+        "register_participant",
+        { p_name: pendingRegistration.name },
+        accessToken
+      );
 
       giftName.textContent = "Iscrizione confermata";
       resultNote.textContent = result.already_registered
-        ? "Questo nome era già iscritto, il premio sarà visibile dopo il sorteggio"
+        ? result.duplicate_reason === "email"
+          ? "Questa email è già iscritta, il premio sarà visibile dopo il sorteggio"
+          : "Questo nome era già iscritto, il premio sarà visibile dopo il sorteggio"
         : "Sei nella lista, il premio sarà visibile dopo il sorteggio";
       resultCard.hidden = false;
       nameInput.value = "";
+      emailInput.value = "";
+      verificationCodeInput.value = "";
+      pendingRegistration = null;
+      setSignupStep("details");
       updateWorkshopStatus(result);
     } catch (error) {
+      if (otpVerified) {
+        pendingRegistration = null;
+        verificationCodeInput.value = "";
+        setSignupStep("details");
+      }
       formMessage.textContent = error.message || "Non è stato possibile completare l'iscrizione";
       formMessage.hidden = false;
       await refreshWorkshopStatus();
       console.error("Could not assign a gift:", error);
     } finally {
-      submitButton.querySelector("span:first-child").textContent = "Iscrivimi al sorteggio";
+      if (verifiedAuthClient) {
+        try {
+          await verifiedAuthClient.auth.signOut({ scope: "local" });
+        } catch (error) {
+          console.error("Could not clear participant authentication:", error);
+        }
+      }
+      registrationSubmitting = false;
+      updateSignupControls();
     }
   });
 
@@ -244,6 +344,22 @@
   nameInput.addEventListener("input", () => {
     resultCard.hidden = true;
     formMessage.hidden = true;
+  });
+
+  emailInput.addEventListener("input", () => {
+    resultCard.hidden = true;
+    formMessage.hidden = true;
+  });
+
+  verificationCodeInput.addEventListener("input", () => {
+    formMessage.hidden = true;
+  });
+
+  changeEmailButton.addEventListener("click", () => {
+    pendingRegistration = null;
+    verificationCodeInput.value = "";
+    formMessage.hidden = true;
+    setSignupStep("details");
   });
 
   async function refreshAdmin() {

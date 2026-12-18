@@ -7,10 +7,10 @@
     <meta name="description" content="Registrati al workshop di Santa Cloud e scopri il tuo premio">
     <title>Santa Cloud — La lotteria dei premi</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-    <link rel="stylesheet" href="./styles.css?v=3">
+    <link rel="stylesheet" href="./styles.css?v=4">
     <script src="./config.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1" defer></script>
-    <script src="./app.js?v=12" defer></script>
+    <script src="./app.js?v=13" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -32,18 +32,31 @@
           <p class="eyebrow">IL LABORATORIO DEI PREMI</p>
           <h1 id="hero-title">La magia del<br><span>cloud</span> è nell'aria</h1>
           <div id="participant-area">
-            <p class="intro">Lascia il tuo nome e, al termine delle iscrizioni, Santa Cloud sorteggerà i premi e ti rivelerà il risultato</p>
+            <p class="intro">Lascia il tuo nome e la tua email verificata, al termine delle iscrizioni Santa Cloud sorteggerà i premi e ti rivelerà il risultato</p>
 
             <form id="registration-form" class="registration-form">
-              <label for="attendee-name">Come ti chiami?</label>
+              <label for="attendee-name">Il tuo nome</label>
               <div class="input-row">
                 <input id="attendee-name" name="name" type="text" autocomplete="name" minlength="2" maxlength="60" placeholder="Il tuo nome" required>
+              </div>
+              <label for="attendee-email">La tua email</label>
+              <div class="input-row">
+                <input id="attendee-email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="nome@esempio.it" required>
+              </div>
+              <div id="verification-fields" hidden>
+                <label for="verification-code">Codice ricevuto via email</label>
+                <div class="input-row">
+                  <input id="verification-code" name="verification-code" type="text" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" pattern="[0-9]{6}" placeholder="Codice a 6 cifre" required disabled>
+                </div>
+                <button id="change-email-button" class="change-email-button" type="button">Modifica nome o email</button>
+              </div>
+              <div class="input-row">
                 <button id="submit-button" type="submit">
-                  <span>Iscrivimi al sorteggio</span>
+                  <span>Invia codice</span>
                   <span class="button-arrow" aria-hidden="true">↗</span>
                 </button>
               </div>
-              <p class="form-note">Un solo ingresso per nome, il premio sarà assegnato dall'amministratore</p>
+              <p class="form-note">L'email serve per verificare l'iscrizione e inviarti aggiornamenti, non sarà visibile nella dashboard</p>
             </form>
 
             <div id="result-card" class="result-card" role="status" aria-live="polite" hidden>

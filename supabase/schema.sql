@@ -1,3 +1,5 @@
+create extension if not exists pg_net with schema extensions;
+
 create table if not exists public.prizes (
   id bigint generated always as identity primary key,
   name text not null unique,
@@ -13,11 +15,31 @@ create table if not exists public.participants (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.participant_contacts (
+  participant_id uuid primary key references public.participants (id) on delete cascade,
+  auth_user_id uuid not null unique references auth.users (id) on delete cascade,
+  normalized_email text not null unique,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.participant_notification_outbox (
+  id bigint generated always as identity primary key,
+  event_type text not null check (event_type in ('registration_closed', 'registration_reopened', 'participant_removed')),
+  recipient_email text not null,
+  participant_name text not null,
+  request_id bigint,
+  attempts integer not null default 0,
+  last_error text,
+  created_at timestamptz not null default now()
+);
+
 alter table public.participants
   alter column prize_id drop not null;
 
 alter table public.prizes enable row level security;
 alter table public.participants enable row level security;
+alter table public.participant_contacts enable row level security;
+alter table public.participant_notification_outbox enable row level security;
 
 create table if not exists public.event_settings (
   id smallint primary key default 1 check (id = 1),
@@ -46,7 +68,239 @@ on conflict (github_username) do nothing;
 alter table public.event_settings enable row level security;
 alter table public.admin_users enable row level security;
 
+create or replace function public.send_participant_notification(p_notification_id bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_notification record;
+  v_api_key text;
+  v_from text;
+  v_request_id bigint;
+  v_subject text;
+  v_message text;
+begin
+  select *
+  into v_notification
+  from public.participant_notification_outbox
+  where id = p_notification_id;
+
+  if not found then
+    return;
+  end if;
+
+  if v_notification.request_id is not null then
+    return;
+  end if;
+
+  begin
+    select
+      max(secret.decrypted_secret) filter (where secret.name = 'resend_api_key'),
+      max(secret.decrypted_secret) filter (where secret.name = 'notification_from')
+    into v_api_key, v_from
+    from vault.decrypted_secrets as secret
+    where secret.name in ('resend_api_key', 'notification_from');
+  exception
+    when undefined_table or invalid_schema_name then
+      update public.participant_notification_outbox
+      set attempts = attempts + 1,
+          last_error = 'Abilita Supabase Vault e configura i segreti email'
+      where id = p_notification_id;
+      return;
+  end;
+
+  if coalesce(v_api_key, '') = '' or coalesce(v_from, '') = '' then
+    update public.participant_notification_outbox
+    set attempts = attempts + 1,
+        last_error = 'Configura i segreti resend_api_key e notification_from in Supabase Vault'
+    where id = p_notification_id;
+    return;
+  end if;
+
+  case v_notification.event_type
+    when 'registration_closed' then
+      v_subject := 'Iscrizioni chiuse — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLe iscrizioni al sorteggio sono state chiuse';
+    when 'registration_reopened' then
+      v_subject := 'Iscrizioni riaperte — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLe iscrizioni sono state riaperte e la tua iscrizione è stata mantenuta';
+    when 'participant_removed' then
+      v_subject := 'Aggiornamento iscrizione — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLa tua iscrizione è stata rimossa dall’elenco dei partecipanti';
+    else
+      raise exception 'Tipo di notifica non riconosciuto';
+  end case;
+
+  begin
+    v_request_id := net.http_post(
+      url := 'https://api.resend.com/emails',
+      body := jsonb_build_object(
+        'from', v_from,
+        'to', jsonb_build_array(v_notification.recipient_email),
+        'subject', v_subject,
+        'text', v_message
+      ),
+      headers := jsonb_build_object(
+        'Authorization', 'Bearer ' || v_api_key,
+        'Content-Type', 'application/json'
+      ),
+      timeout_milliseconds := 10000
+    );
+  exception
+    when undefined_function or invalid_schema_name then
+      update public.participant_notification_outbox
+      set attempts = attempts + 1,
+          last_error = 'Abilita l’estensione pg_net in Supabase'
+      where id = p_notification_id;
+      return;
+  end;
+
+  update public.participant_notification_outbox
+  set request_id = v_request_id,
+      attempts = attempts + 1,
+      last_error = null
+  where id = p_notification_id;
+end;
+$$;
+
+create or replace function public.dispatch_participant_notification()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform public.send_participant_notification(new.id);
+  return new;
+end;
+$$;
+
+drop trigger if exists participant_notification_dispatch on public.participant_notification_outbox;
+create trigger participant_notification_dispatch
+after insert on public.participant_notification_outbox
+for each row
+execute function public.dispatch_participant_notification();
+
+create or replace function public.retry_participant_notifications()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_notification_id bigint;
+  v_attempted integer := 0;
+begin
+  for v_notification_id in
+    select id
+    from public.participant_notification_outbox
+    where request_id is null
+    order by id
+  loop
+    perform public.send_participant_notification(v_notification_id);
+    v_attempted := v_attempted + 1;
+  end loop;
+
+  return v_attempted;
+end;
+$$;
+
+create or replace function public.notify_registration_state()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_event_type text;
+begin
+  if old.registrations_open is not distinct from new.registrations_open then
+    return new;
+  end if;
+
+  v_event_type := case
+    when new.registrations_open then 'registration_reopened'
+    else 'registration_closed'
+  end;
+
+  insert into public.participant_notification_outbox (
+    event_type,
+    recipient_email,
+    participant_name
+  )
+  select v_event_type, contact.normalized_email, attendee.display_name
+  from public.participants as attendee
+  join public.participant_contacts as contact
+    on contact.participant_id = attendee.id;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists event_registration_notifications on public.event_settings;
+create trigger event_registration_notifications
+after update of registrations_open on public.event_settings
+for each row
+when (old.registrations_open is distinct from new.registrations_open)
+execute function public.notify_registration_state();
+
+create or replace function public.notify_participant_removal()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.participant_notification_outbox (
+    event_type,
+    recipient_email,
+    participant_name
+  )
+  select 'participant_removed', contact.normalized_email, old.display_name
+  from public.participant_contacts as contact
+  where contact.participant_id = old.id;
+
+  return old;
+end;
+$$;
+
+drop trigger if exists participant_removal_notification on public.participants;
+create trigger participant_removal_notification
+before delete on public.participants
+for each row
+execute function public.notify_participant_removal();
+
+create or replace function public.notify_all_participant_removal()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.participant_notification_outbox (
+    event_type,
+    recipient_email,
+    participant_name
+  )
+  select 'participant_removed', contact.normalized_email, attendee.display_name
+  from public.participants as attendee
+  join public.participant_contacts as contact
+    on contact.participant_id = attendee.id;
+
+  return null;
+end;
+$$;
+
+drop trigger if exists participant_truncate_notification on public.participants;
+create trigger participant_truncate_notification
+before truncate on public.participants
+for each statement
+execute function public.notify_all_participant_removal();
+
 revoke all on public.prizes, public.participants, public.event_settings, public.admin_users from anon, authenticated;
+revoke all on public.participant_contacts, public.participant_notification_outbox from public, anon, authenticated;
 
 insert into public.prizes (name, initial_stock, remaining_stock)
 values
@@ -98,14 +352,29 @@ as $$
 declare
   v_display_name text;
   v_normalized_name text;
-  v_existing boolean := false;
-  v_already_registered boolean := false;
+  v_normalized_email text;
+  v_email_confirmed_at timestamptz;
+  v_existing boolean;
+  v_participant_id uuid;
 begin
   v_display_name := btrim(regexp_replace(coalesce(p_name, ''), '[[:space:]]+', ' ', 'g'));
   v_normalized_name := lower(v_display_name);
 
   if char_length(v_display_name) < 2 or char_length(v_display_name) > 60 then
     raise exception 'Il nome deve contenere da 2 a 60 caratteri';
+  end if;
+
+  if auth.uid() is null then
+    raise exception 'Verifica la tua email prima di iscriverti';
+  end if;
+
+  select lower(btrim(user_account.email)), user_account.email_confirmed_at
+  into v_normalized_email, v_email_confirmed_at
+  from auth.users as user_account
+  where user_account.id = auth.uid();
+
+  if v_normalized_email is null or v_email_confirmed_at is null then
+    raise exception 'Verifica la tua email prima di iscriverti';
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
@@ -118,18 +387,50 @@ begin
   end if;
 
   select exists(
-    select 1 from public.participants where normalized_name = v_normalized_name
+    select 1
+    from public.participant_contacts as contact
+    where contact.normalized_email = v_normalized_email
   ) into v_existing;
 
   if v_existing then
-    v_already_registered := true;
-  else
-    insert into public.participants (display_name, normalized_name)
-    values (v_display_name, v_normalized_name);
+    return jsonb_build_object(
+      'already_registered', true,
+      'duplicate_reason', 'email',
+      'participants_count', (select count(*) from public.participants),
+      'total_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
+      'remaining_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
+      'registrations_open', true,
+      'draw_completed', false
+    );
   end if;
 
+  select participant.id
+  into v_participant_id
+  from public.participants as participant
+  where participant.normalized_name = v_normalized_name;
+
+  if v_participant_id is not null then
+    return jsonb_build_object(
+      'already_registered', true,
+      'duplicate_reason', 'name',
+      'participants_count', (select count(*) from public.participants),
+      'total_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
+      'remaining_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
+      'registrations_open', true,
+      'draw_completed', false
+    );
+  end if;
+
+  insert into public.participants (display_name, normalized_name)
+  values (v_display_name, v_normalized_name)
+  returning id into v_participant_id;
+
+  insert into public.participant_contacts (participant_id, auth_user_id, normalized_email)
+  values (v_participant_id, auth.uid(), v_normalized_email);
+
   return jsonb_build_object(
-    'already_registered', v_already_registered,
+    'already_registered', false,
+    'duplicate_reason', null,
     'participants_count', (select count(*) from public.participants),
     'total_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
     'remaining_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
@@ -471,6 +772,12 @@ $$;
 revoke all on function public.workshop_status() from public, anon, authenticated;
 revoke all on function public.prize_list() from public, anon, authenticated;
 revoke all on function public.register_participant(text) from public, anon, authenticated;
+revoke all on function public.send_participant_notification(bigint) from public, anon, authenticated;
+revoke all on function public.dispatch_participant_notification() from public, anon, authenticated;
+revoke all on function public.retry_participant_notifications() from public, anon, authenticated;
+revoke all on function public.notify_registration_state() from public, anon, authenticated;
+revoke all on function public.notify_participant_removal() from public, anon, authenticated;
+revoke all on function public.notify_all_participant_removal() from public, anon, authenticated;
 revoke all on function public.participant_result(text) from public, anon, authenticated;
 revoke all on function public.is_platform_admin() from public, anon, authenticated;
 revoke all on function public.admin_status() from public, anon, authenticated;
@@ -481,7 +788,7 @@ revoke all on function public.set_registration_state(boolean, boolean) from publ
 drop function if exists public.register_and_assign(text);
 grant execute on function public.workshop_status() to anon, authenticated;
 grant execute on function public.prize_list() to anon, authenticated;
-grant execute on function public.register_participant(text) to anon, authenticated;
+grant execute on function public.register_participant(text) to authenticated;
 grant execute on function public.participant_result(text) to anon, authenticated;
 grant execute on function public.admin_status() to authenticated;
 grant execute on function public.admin_results() to authenticated;

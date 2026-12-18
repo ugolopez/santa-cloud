@@ -1,11 +1,11 @@
 # Santa Cloud
 
-Una piccola app per registrare i partecipanti a un evento e distribuire i premi con un sorteggio controllato dall'amministratore. Il sito è statico su GitHub Pages; Supabase conserva le registrazioni, autentica l'amministratore tramite GitHub e esegue il sorteggio nel database.
+Una piccola app per registrare i partecipanti a un evento e distribuire i premi con un sorteggio controllato dall'amministratore. Il sito è statico su GitHub Pages; Supabase conserva le registrazioni, verifica le email dei partecipanti con OTP, autentica l'amministratore tramite GitHub e esegue il sorteggio nel database.
 
 ## Avvio rapido
 
 1. Crea un progetto gratuito su [Supabase](https://supabase.com/).
-2. In **SQL Editor**, esegui [`supabase/schema.sql`](supabase/schema.sql). L'inventario iniziale contiene Zaino, Felpa, Polo e T-shirt (1 ciascuno) e Penna (2). Per un database già esistente, esegui la migrazione [`supabase/admin-draw-migration.sql`](supabase/admin-draw-migration.sql) se non l'hai già fatto, poi riesegui `schema.sql` per applicare anche le impostazioni Realtime.
+2. In **SQL Editor**, esegui [`supabase/schema.sql`](supabase/schema.sql). L'inventario iniziale contiene Zaino, Felpa, Polo e T-shirt (1 ciascuno) e Penna (2). Per un database già esistente, esegui la migrazione [`supabase/admin-draw-migration.sql`](supabase/admin-draw-migration.sql) se non l'hai già fatto, poi riesegui `schema.sql` per applicare le impostazioni Realtime, il flusso OTP e le notifiche.
    Associa l'email dell'account GitHub dell'amministratore nel database (non inserirla nel repository):
 
    ```sql
@@ -13,21 +13,37 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i premi 
    set github_email = 'EMAIL_ASSOCIATA_ALL_ACCOUNT_GITHUB'
    where github_username = 'ugolopez';
    ```
-3. In **Project Settings → API**, copia il Project URL e la chiave **anon/public** in `site/config.js`. La chiave `service_role` non deve mai essere inserita nel sito.
-4. In locale, servi la cartella `site` con un server statico (ad esempio `python3 -m http.server 8000 --directory site`) e apri `http://localhost:8000`.
-5. In Supabase, abilita il provider GitHub in **Authentication → Providers** e inserisci la Callback URL mostrata da Supabase nella GitHub OAuth App.
-6. Imposta l'URL del sito come autorizzato in Supabase: **Authentication → URL Configuration → Redirect URLs**.
-7. Per pubblicare, abilita **Settings → Pages → Build and deployment → GitHub Actions**. Il workflow pubblica `site/` a ogni push su `main`.
+3. In Supabase, abilita **Authentication → Providers → Email**. Imposta il template email di accesso per mostrare `{{ .Token }}` come codice OTP. Configura un server SMTP personalizzato per la consegna affidabile dei codici; con Resend, usa `smtp.resend.com`, la porta `465` o `587`, username `resend` e la chiave API come password. Il mittente deve appartenere a un dominio verificato.
+4. Abilita l'estensione **Vault** da **Database → Extensions**. `schema.sql` abilita `pg_net` e invia le notifiche di evento tramite l'API Resend. Crea nel Vault due segreti, senza inserirli nel repository:
+
+   ```sql
+   select vault.create_secret('CHIAVE_API_RESEND', 'resend_api_key', 'Chiave per le notifiche email');
+   select vault.create_secret('Santa Cloud <notifiche@tuo-dominio.it>', 'notification_from', 'Mittente delle notifiche');
+   ```
+
+   Se i segreti vengono aggiunti dopo le prime notifiche, rilancia gli invii rimasti in coda:
+
+   ```sql
+   select public.retry_participant_notifications();
+   ```
+
+5. In **Project Settings → API**, copia il Project URL e la chiave **anon/public** in `site/config.js`. La chiave `service_role` non deve mai essere inserita nel sito.
+6. In locale, servi la cartella `site` con un server statico (ad esempio `python3 -m http.server 8000 --directory site`) e apri `http://localhost:8000`.
+7. In Supabase, abilita il provider GitHub in **Authentication → Providers** e inserisci la Callback URL mostrata da Supabase nella GitHub OAuth App.
+8. Imposta l'URL del sito come autorizzato in Supabase: **Authentication → URL Configuration → Redirect URLs**.
+9. Per pubblicare, abilita **Settings → Pages → Build and deployment → GitHub Actions**. Il workflow pubblica `site/` a ogni push su `main`.
 
 ## Come funziona
 
-Le iscrizioni vengono raccolte dalla funzione `register_participant`, che normalizza i nomi e impedisce duplicati. Nessun premio viene assegnato durante l'iscrizione.
+L'iscrizione richiede nome, email e un codice OTP inviato da Supabase Auth. La funzione `register_participant` verifica lato database che la sessione appartenga a un utente con email confermata e impedisce iscrizioni duplicate per email o nome. Gli indirizzi sono conservati in `participant_contacts`, una tabella privata senza accesso diretto dal browser; `admin_results()` restituisce solo nomi e premi. Nessun premio viene assegnato durante l'iscrizione.
+
+Un outbox privato registra gli invii email. I trigger inviano una notifica via Resend quando le iscrizioni vengono chiuse, riaperte mantenendo i partecipanti o quando un partecipante viene rimosso. Per i partecipanti registrati prima dell'attivazione dell'OTP non è disponibile un indirizzo verificato, quindi non possono ricevere queste notifiche.
 
 L'unico amministratore è l'account GitHub con username `ugolopez` e email corrispondente a `admin_users.github_email`. L'amministratore visualizza il numero di iscritti e può aprire o chiudere le iscrizioni indipendentemente dal sorteggio. Quando le riapre, può scegliere se mantenere o cancellare i partecipanti già registrati. Dopo il sorteggio può resettare l'evento: il reset cancella partecipanti e assegnazioni, ripristina le quantità iniziali dei premi e riapre le iscrizioni. Il sorteggio viene avviato dall'amministratore; se le iscrizioni sono ancora aperte, il sito chiede prima di chiuderle. La funzione `run_draw` usa un lock transazionale per assegnare casualmente i premi disponibili. Se i partecipanti sono più dei premi, vengono scelti casualmente i vincitori e agli altri viene mostrato un messaggio di consolazione. Se sono meno dei premi, viene mostrato un avviso prima di procedere.
 
 Il sito mostra a tutti l'elenco dei premi e il numero di partecipanti; dopo il sorteggio, l'elenco mostra solo i premi rimasti non assegnati. Un broadcast Supabase Realtime senza dati personali aggiorna i dati pubblici e la lista admin senza polling. L'area d'iscrizione non viene mostrata all'amministratore autenticato. Solo l'amministratore autenticato vede la tabella completa dei partecipanti e, dopo il sorteggio, il premio assegnato a ciascuno; resta disponibile anche l'aggiornamento manuale. Ogni partecipante può digitare di nuovo il proprio nome per vedere il proprio risultato.
 
-Il frontend non richiede una build né pacchetti da installare; usa HTML, CSS e JavaScript nativi e carica il client Supabase JS da CDN per gli aggiornamenti Realtime. È pensato per una demo/evento; essendo una pagina pubblica senza account, non raccogliere dati sensibili. Per eventi aperti al pubblico, aggiungi protezioni anti-abuso (per esempio CAPTCHA e rate limiting) prima di affidarle un inventario di valore.
+Il frontend non richiede una build né pacchetti da installare; usa HTML, CSS e JavaScript nativi e carica il client Supabase JS da CDN per gli aggiornamenti Realtime. La dashboard non mostra gli indirizzi email; applica comunque una politica di conservazione dei dati adeguata e informa i partecipanti sull'uso dei loro dati. Per eventi aperti al pubblico, aggiungi protezioni anti-abuso (per esempio CAPTCHA e rate limiting) prima di affidarle un inventario di valore.
 
 ## Gestire l'inventario
 
