@@ -26,6 +26,7 @@
   const adminResults = document.querySelector("#admin-results");
   const adminResultRows = document.querySelector("#admin-result-rows");
   const prizeList = document.querySelector("#prize-list");
+  const consolationMessage = "Peccato, non hai vinto. Ritenta, sarai più fortunato!";
   let adminState = null;
   let realtimeClient = null;
   let participantRealtimeChannel = null;
@@ -293,9 +294,11 @@
       const results = await callRpc("admin_results");
       adminResults.hidden = false;
       adminResultRows.innerHTML = results.length
-        ? results.map((row) =>
-          `<tr><td>${escapeHtml(row.display_name)}</td><td>${escapeHtml(row.gift_name || "Non ancora sorteggiato")}</td></tr>`
-        ).join("")
+        ? results.map((row) => {
+          const result = row.gift_name
+            || (adminState?.draw_completed ? consolationMessage : "Non ancora sorteggiato");
+          return `<tr><td>${escapeHtml(row.display_name)}</td><td>${escapeHtml(result)}</td></tr>`;
+        }).join("")
         : '<tr><td colspan="2">Nessun partecipante iscritto</td></tr>';
     } catch (error) {
       setAdminStatus(error.message);

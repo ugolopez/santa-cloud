@@ -392,10 +392,6 @@ begin
     raise exception 'Chiudi le iscrizioni prima di effettuare il sorteggio';
   end if;
 
-  if v_participants > v_units then
-    raise exception 'Ci sono più partecipanti (%) dei premi disponibili (%)', v_participants, v_units;
-  end if;
-
   update public.participants
   set prize_id = null
   where prize_id is not null;
