@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#123c35">
+    <meta name="description" content="Registrati al workshop di Santa Cloud e scopri il tuo regalo.">
+    <title>Santa Cloud — La lotteria dei regali</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./config.js"></script>
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <main class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Santa Cloud, home">
+          <span class="brand-mark" aria-hidden="true">✦</span>
+          <span>SANTA <span class="brand-light">CLOUD</span></span>
+        </a>
+        <span class="event-label"><span class="live-dot"></span> WORKSHOP LIVE</span>
+      </header>
+
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow">IL LABORATORIO DEI REGALI</p>
+          <h1 id="hero-title">La magia del<br><span>cloud</span> è in aria.</h1>
+          <p class="intro">Lascia il tuo nome. Santa Cloud pescherà per te un regalo a sorpresa, direttamente dal laboratorio.</p>
+
+          <form id="registration-form" class="registration-form">
+            <label for="attendee-name">Come ti chiami?</label>
+            <div class="input-row">
+              <input id="attendee-name" name="name" type="text" autocomplete="name" minlength="2" maxlength="60" placeholder="Il tuo nome" required>
+              <button id="submit-button" type="submit">
+                <span>Pesca il mio regalo</span>
+                <span class="button-arrow" aria-hidden="true">↗</span>
+              </button>
+            </div>
+            <p class="form-note">Un solo regalo per nome. La tua sorpresa resta solo tua.</p>
+          </form>
+
+          <div id="result-card" class="result-card" role="status" aria-live="polite" hidden>
+            <span class="result-kicker">IL TUO REGALO È…</span>
+            <span id="gift-name" class="gift-name"></span>
+            <span id="result-note" class="result-note"></span>
+          </div>
+          <p id="form-message" class="form-message" role="alert" hidden></p>
+        </div>
+
+        <aside class="workshop-card" aria-label="Stato del laboratorio">
+          <div class="card-heading">
+            <div>
+              <p class="eyebrow">DAL LABORATORIO</p>
+              <h2>Una sorpresa<br>per tutti.</h2>
+            </div>
+            <span class="snowflake" aria-hidden="true">❄</span>
+          </div>
+          <div class="stats">
+            <div class="stat">
+              <span id="remaining-count" class="stat-number">—</span>
+              <span class="stat-label">regali rimasti</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat">
+              <span id="participant-count" class="stat-number">—</span>
+              <span class="stat-label">partecipanti</span>
+            </div>
+          </div>
+          <div class="stock-track" aria-hidden="true"><span id="stock-bar"></span></div>
+          <p id="status-message" class="status-message">Connessione al laboratorio…</p>
+          <div class="card-footer">
+            <span>🎁</span>
+            <span>Estrazione casuale · inventario condiviso</span>
+          </div>
+        </aside>
+      </section>
+
+      <footer class="footer">
+        <span>Fatto con un pizzico di magia e molto cloud.</span>
+        <span>✦ &nbsp; BUONE FESTE</span>
+      </footer>
+    </main>
+    <div class="decor decor-one" aria-hidden="true">✳</div>
+    <div class="decor decor-two" aria-hidden="true">✳</div>
+  </body>
+</html>
