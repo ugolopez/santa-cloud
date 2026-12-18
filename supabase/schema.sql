@@ -235,7 +235,8 @@ begin
   end if;
 
   if p_open and p_clear_participants then
-    delete from public.participants;
+    delete from public.participants
+    where id is not null;
     update public.prizes
     set remaining_stock = initial_stock
     where remaining_stock is distinct from initial_stock;
@@ -389,7 +390,8 @@ begin
     raise exception 'Il reset è disponibile solo dopo il sorteggio.';
   end if;
 
-  delete from public.participants;
+  delete from public.participants
+  where id is not null;
 
   update public.prizes
   set remaining_stock = initial_stock
