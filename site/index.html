@@ -9,7 +9,8 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg">
     <link rel="stylesheet" href="./styles.css?v=3">
     <script src="./config.js"></script>
-    <script src="./app.js?v=5" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1" defer></script>
+    <script src="./app.js?v=6" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -94,7 +95,7 @@
           <h2 id="admin-title">Gestione sorteggio</h2>
         </div>
         <div class="admin-actions">
-          <span id="admin-status">Controllo stato…</span>
+          <span id="admin-status" role="status" aria-live="polite" hidden></span>
           <button id="refresh-admin-button" class="draw-button" type="button">Aggiorna dati</button>
           <button id="registration-toggle-button" class="draw-button" type="button">Chiudi iscrizioni</button>
           <button id="draw-button" class="draw-button" type="button">Effettua il sorteggio</button>

@@ -27,6 +27,9 @@
   const adminResultRows = document.querySelector("#admin-result-rows");
   const prizeList = document.querySelector("#prize-list");
   let adminState = null;
+  let realtimeClient = null;
+  let participantRealtimeChannel = null;
+  let participantRefreshTimeout = null;
 
   const isConfigured =
     typeof config.supabaseUrl === "string" &&
@@ -86,6 +89,11 @@
   function setStatus(message, isError = false) {
     statusMessage.textContent = message;
     statusMessage.classList.toggle("error", isError);
+  }
+
+  function setAdminStatus(message) {
+    adminStatus.textContent = message;
+    adminStatus.hidden = !message;
   }
 
   async function callRpc(functionName, payload = {}) {
@@ -151,7 +159,7 @@
     } else {
       submitButton.disabled = false;
       nameInput.disabled = false;
-      setStatus("Laboratorio connesso");
+      setStatus("Iscrizioni aperte");
     }
   }
 
@@ -236,7 +244,9 @@
     const loggedIn = Boolean(getAccessToken());
     adminLoginButton.hidden = loggedIn;
     adminLogoutButton.hidden = !loggedIn;
+    setAdminStatus("");
     if (!loggedIn) {
+      stopAdminRealtime();
       adminPanel.hidden = true;
       participantArea.hidden = false;
       adminState = null;
@@ -249,9 +259,6 @@
       adminMessage.hidden = true;
       participantArea.hidden = true;
       adminPanel.hidden = false;
-      adminStatus.textContent = status.draw_completed
-        ? `Sorteggio completato · ${status.participants_count} partecipanti`
-        : `${status.participants_count} iscritti · iscrizioni ${status.registrations_open ? "aperte" : "chiuse"}`;
       registrationToggleButton.hidden = status.draw_completed;
       resetButton.hidden = !status.draw_completed;
       registrationToggleButton.textContent = status.registrations_open
@@ -261,8 +268,10 @@
       drawButton.textContent = status.draw_completed
         ? "Sorteggio già completato"
         : "Effettua il sorteggio";
-      await refreshAdminResults();
+      await Promise.all([refreshWorkshopStatus(), refreshAdminResults()]);
+      startAdminRealtime();
     } catch (error) {
+      stopAdminRealtime();
       adminPanel.hidden = true;
       adminLoginButton.hidden = false;
       adminLogoutButton.hidden = true;
@@ -284,7 +293,78 @@
         ).join("")
         : '<tr><td colspan="2">Nessun partecipante iscritto</td></tr>';
     } catch (error) {
-      adminStatus.textContent = error.message;
+      setAdminStatus(error.message);
+    }
+  }
+
+  function scheduleAdminRefresh() {
+    if (participantRefreshTimeout !== null) {
+      window.clearTimeout(participantRefreshTimeout);
+    }
+    participantRefreshTimeout = window.setTimeout(async () => {
+      participantRefreshTimeout = null;
+      if (!getAccessToken()) return;
+      await Promise.all([refreshAdmin(), refreshPrizeList()]);
+    }, 250);
+  }
+
+  function startAdminRealtime() {
+    if (participantRealtimeChannel) return;
+    if (typeof window.supabase?.createClient !== "function") {
+      setAdminStatus("Aggiornamenti automatici non disponibili, usa Aggiorna dati");
+      console.error("Supabase Realtime client is unavailable");
+      return;
+    }
+
+    try {
+      realtimeClient = realtimeClient || window.supabase.createClient(
+        config.supabaseUrl,
+        config.supabaseAnonKey,
+        {
+          auth: {
+            autoRefreshToken: false,
+            detectSessionInUrl: false,
+            persistSession: false
+          }
+        }
+      );
+      realtimeClient.realtime.setAuth(getAccessToken());
+
+      const channel = realtimeClient
+        .channel("admin-participant-changes")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "participants" },
+          scheduleAdminRefresh
+        );
+      participantRealtimeChannel = channel;
+      channel.subscribe((status, error) => {
+        if (participantRealtimeChannel !== channel) return;
+        if (status === "SUBSCRIBED") {
+          setAdminStatus("");
+          scheduleAdminRefresh();
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setAdminStatus("Aggiornamento automatico non disponibile, usa Aggiorna dati");
+          console.error("Supabase Realtime subscription failed:", error);
+        }
+      });
+    } catch (error) {
+      setAdminStatus("Aggiornamento automatico non disponibile, usa Aggiorna dati");
+      console.error("Could not start Supabase Realtime:", error);
+    }
+  }
+
+  function stopAdminRealtime() {
+    if (participantRefreshTimeout !== null) {
+      window.clearTimeout(participantRefreshTimeout);
+      participantRefreshTimeout = null;
+    }
+    if (realtimeClient && participantRealtimeChannel) {
+      const channel = participantRealtimeChannel;
+      participantRealtimeChannel = null;
+      realtimeClient.removeChannel(channel).catch((error) => {
+        console.error("Could not stop Supabase Realtime:", error);
+      });
     }
   }
 
@@ -337,6 +417,7 @@
         : error;
     } finally {
       localStorage.removeItem("santa-cloud-session");
+      stopAdminRealtime();
       adminMessage.hidden = true;
       await refreshAdmin();
       if (logoutError) {
@@ -381,7 +462,7 @@
       });
       await refreshAdmin();
     } catch (error) {
-      adminStatus.textContent = error.message;
+      setAdminStatus(error.message);
     } finally {
       registrationToggleButton.disabled = false;
     }
@@ -399,7 +480,7 @@
         });
         await refreshAdmin();
       } catch (error) {
-        adminStatus.textContent = error.message;
+        setAdminStatus(error.message);
         return;
       }
     }
@@ -419,14 +500,12 @@
     drawButton.disabled = true;
     try {
       const result = await callRpc("run_draw");
-      adminStatus.textContent = `Sorteggio completato · ${result.assigned_count} assegnazioni`;
       await refreshAdmin();
       await Promise.all([refreshWorkshopStatus(), refreshPrizeList()]);
-      if (result.warning) {
-        adminStatus.textContent = `${adminStatus.textContent} · Attenzione: ${result.warning}`;
-      }
+      const warning = result.warning ? ` · Attenzione: ${result.warning}` : "";
+      setAdminStatus(`Sorteggio completato · ${result.assigned_count} assegnazioni${warning}`);
     } catch (error) {
-      adminStatus.textContent = error.message;
+      setAdminStatus(error.message);
       drawButton.disabled = false;
     }
   });
@@ -440,7 +519,7 @@
       await callRpc("reset_workshop");
       await Promise.all([refreshAdmin(), refreshWorkshopStatus(), refreshPrizeList()]);
     } catch (error) {
-      adminStatus.textContent = error.message;
+      setAdminStatus(error.message);
     } finally {
       resetButton.disabled = false;
     }

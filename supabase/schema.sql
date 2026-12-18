@@ -177,6 +177,44 @@ as $$
   );
 $$;
 
+grant select on public.participants to authenticated;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_catalog.pg_policies
+    where schemaname = 'public'
+      and tablename = 'participants'
+      and policyname = 'admin_realtime_participants_select'
+  ) then
+    create policy admin_realtime_participants_select
+      on public.participants
+      for select
+      to authenticated
+      using (public.is_platform_admin());
+  end if;
+
+  if not exists (
+    select 1
+    from pg_catalog.pg_publication
+    where pubname = 'supabase_realtime'
+  ) then
+    raise exception 'La pubblicazione Supabase Realtime non è disponibile';
+  end if;
+
+  if not exists (
+    select 1
+    from pg_catalog.pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'participants'
+  ) then
+    alter publication supabase_realtime add table public.participants;
+  end if;
+end;
+$$;
+
 create or replace function public.admin_status()
 returns jsonb
 language plpgsql

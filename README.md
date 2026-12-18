@@ -5,7 +5,7 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i premi 
 ## Avvio rapido
 
 1. Crea un progetto gratuito su [Supabase](https://supabase.com/).
-2. In **SQL Editor**, esegui [`supabase/schema.sql`](supabase/schema.sql). L'inventario iniziale contiene Zaino, Felpa, Polo e T-shirt (1 ciascuno) e Penna (2). Per un database già esistente, esegui prima [`supabase/admin-draw-migration.sql`](supabase/admin-draw-migration.sql), poi `schema.sql`.
+2. In **SQL Editor**, esegui [`supabase/schema.sql`](supabase/schema.sql). L'inventario iniziale contiene Zaino, Felpa, Polo e T-shirt (1 ciascuno) e Penna (2). Per un database già esistente, esegui la migrazione [`supabase/admin-draw-migration.sql`](supabase/admin-draw-migration.sql) se non l'hai già fatto, poi riesegui `schema.sql` per applicare anche le impostazioni Realtime.
    Associa l'email dell'account GitHub dell'amministratore nel database (non inserirla nel repository):
 
    ```sql
@@ -25,9 +25,9 @@ Le iscrizioni vengono raccolte dalla funzione `register_participant`, che normal
 
 L'unico amministratore è l'account GitHub con username `ugolopez` e email corrispondente a `admin_users.github_email`. L'amministratore visualizza il numero di iscritti e può aprire o chiudere le iscrizioni indipendentemente dal sorteggio. Quando le riapre, può scegliere se mantenere o cancellare i partecipanti già registrati. Dopo il sorteggio può resettare l'evento: il reset cancella partecipanti e assegnazioni, ripristina le quantità iniziali dei premi e riapre le iscrizioni. Il sorteggio viene avviato dall'amministratore; se le iscrizioni sono ancora aperte, il sito chiede prima di chiuderle. La funzione `run_draw` usa un lock transazionale per assegnare in modo casuale ogni unità disponibile ai partecipanti. Il sorteggio viene impedito se le iscrizioni sono aperte o se non ci sono iscritti. Se gli iscritti sono meno dei premi disponibili, viene mostrato un avviso prima di procedere.
 
-Il sito mostra a tutti l'elenco dei premi e il numero di partecipanti; dopo il sorteggio, l'elenco mostra solo i premi rimasti non assegnati. L'area d'iscrizione non viene mostrata all'amministratore autenticato. Solo l'amministratore autenticato vede la tabella completa dei partecipanti e, dopo il sorteggio, il premio assegnato a ciascuno; può aggiornare i dati con il pulsante **Aggiorna dati** senza ricaricare la pagina. Ogni partecipante può digitare di nuovo il proprio nome per vedere il proprio risultato.
+Il sito mostra a tutti l'elenco dei premi e il numero di partecipanti; dopo il sorteggio, l'elenco mostra solo i premi rimasti non assegnati. L'area d'iscrizione non viene mostrata all'amministratore autenticato. Solo l'amministratore autenticato vede la tabella completa dei partecipanti e, dopo il sorteggio, il premio assegnato a ciascuno; la lista si aggiorna automaticamente tramite Supabase Realtime e resta disponibile anche l'aggiornamento manuale. Ogni partecipante può digitare di nuovo il proprio nome per vedere il proprio risultato.
 
-Il frontend usa solo HTML, CSS e JavaScript nativi: non serve installare dipendenze. È pensato per una demo/evento; essendo una pagina pubblica senza account, non raccogliere dati sensibili. Per eventi aperti al pubblico, aggiungi protezioni anti-abuso (per esempio CAPTCHA e rate limiting) prima di affidarle un inventario di valore.
+Il frontend non richiede una build né pacchetti da installare; usa HTML, CSS e JavaScript nativi e carica il client Supabase JS da CDN per gli aggiornamenti Realtime. È pensato per una demo/evento; essendo una pagina pubblica senza account, non raccogliere dati sensibili. Per eventi aperti al pubblico, aggiungi protezioni anti-abuso (per esempio CAPTCHA e rate limiting) prima di affidarle un inventario di valore.
 
 ## Gestire l'inventario
 
