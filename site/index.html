@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="./styles.css?v=4">
     <script src="./config.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1" defer></script>
-    <script src="./app.js?v=13" defer></script>
+    <script src="./app.js?v=14" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -48,6 +48,7 @@
                 <div class="input-row">
                   <input id="verification-code" name="verification-code" type="text" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" pattern="[0-9]{6}" placeholder="Codice a 6 cifre" required disabled>
                 </div>
+                <button id="resend-code-button" class="change-email-button" type="button" disabled>Invia un nuovo codice tra 30 secondi</button>
                 <button id="change-email-button" class="change-email-button" type="button">Modifica nome o email</button>
               </div>
               <div class="input-row">
@@ -60,7 +61,7 @@
             </form>
 
             <div id="result-card" class="result-card" role="status" aria-live="polite" hidden>
-              <span class="result-kicker">IL TUO RISULTATO È…</span>
+              <span id="result-kicker" class="result-kicker">IL TUO RISULTATO È…</span>
               <span id="gift-name" class="gift-name"></span>
               <span id="result-note" class="result-note"></span>
             </div>

@@ -35,7 +35,7 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i premi 
 
 ## Come funziona
 
-L'iscrizione richiede nome, email e un codice OTP inviato da Supabase Auth. La funzione `register_participant` verifica lato database che la sessione appartenga a un utente con email confermata e impedisce iscrizioni duplicate per email o nome. Gli indirizzi sono conservati in `participant_contacts`, una tabella privata senza accesso diretto dal browser; `admin_results()` restituisce solo nomi e premi. Nessun premio viene assegnato durante l'iscrizione.
+L'iscrizione richiede nome, email e un codice OTP inviato da Supabase Auth. Se il codice non arriva, l'utente può richiederne un altro dopo 30 secondi. La funzione `register_participant` verifica lato database che la sessione appartenga a un utente con email confermata e impedisce iscrizioni duplicate per email o nome; l'interfaccia segnala quando l'email o il nome risultano già iscritti. Gli indirizzi sono conservati in `participant_contacts`, una tabella privata senza accesso diretto dal browser; `admin_results()` restituisce solo nomi e premi. Nessun premio viene assegnato durante l'iscrizione.
 
 Un outbox privato registra gli invii email. I trigger inviano una notifica via Resend quando le iscrizioni vengono chiuse, riaperte mantenendo i partecipanti o quando un partecipante viene rimosso. Per i partecipanti registrati prima dell'attivazione dell'OTP non è disponibile un indirizzo verificato, quindi non possono ricevere queste notifiche.
 
