@@ -336,7 +336,12 @@
       realtimeClient.realtime.setAuth(getAccessToken());
 
       const channel = realtimeClient
-        .channel("admin-participant-changes")
+        .channel("participants", { config: { private: true } })
+        .on(
+          "broadcast",
+          { event: "participant_change" },
+          scheduleAdminRefresh
+        )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "participants" },
