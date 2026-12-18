@@ -252,7 +252,6 @@
     adminLogoutButton.hidden = !loggedIn;
     setAdminStatus("");
     if (!loggedIn) {
-      stopAdminRealtime();
       adminPanel.hidden = true;
       participantArea.hidden = false;
       adminState = null;
@@ -276,9 +275,7 @@
         ? "Sorteggio già completato"
         : "Effettua il sorteggio";
       await Promise.all([refreshWorkshopStatus(), refreshAdminResults()]);
-      startAdminRealtime();
     } catch (error) {
-      stopAdminRealtime();
       adminPanel.hidden = true;
       adminLoginButton.hidden = false;
       adminLogoutButton.hidden = true;
@@ -306,21 +303,26 @@
     }
   }
 
-  function scheduleAdminRefresh() {
+  function scheduleParticipantRefresh() {
     if (participantRefreshTimeout !== null) {
       window.clearTimeout(participantRefreshTimeout);
     }
     participantRefreshTimeout = window.setTimeout(async () => {
       participantRefreshTimeout = null;
-      if (!getAccessToken()) return;
-      await Promise.all([refreshAdmin(), refreshPrizeList()]);
+      if (getAccessToken()) {
+        await Promise.all([refreshAdmin(), refreshPrizeList()]);
+      } else {
+        await Promise.all([refreshWorkshopStatus(), refreshPrizeList()]);
+      }
     }, 250);
   }
 
-  function startAdminRealtime() {
+  function startParticipantRealtime() {
     if (participantRealtimeChannel) return;
     if (typeof window.supabase?.createClient !== "function") {
-      setAdminStatus("Aggiornamenti automatici non disponibili, usa Aggiorna dati");
+      if (getAccessToken()) {
+        setAdminStatus("Aggiornamenti automatici non disponibili, usa Aggiorna dati");
+      }
       console.error("Supabase Realtime client is unavailable");
       return;
     }
@@ -342,37 +344,27 @@
         .on(
           "broadcast",
           { event: "participant_change" },
-          scheduleAdminRefresh
+          scheduleParticipantRefresh
         );
       participantRealtimeChannel = channel;
       channel.subscribe((status, error) => {
         if (participantRealtimeChannel !== channel) return;
         if (status === "SUBSCRIBED") {
-          setAdminStatus("");
-          scheduleAdminRefresh();
+          if (getAccessToken()) setAdminStatus("");
+          scheduleParticipantRefresh();
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
           const reason = error?.message || status;
-          setAdminStatus(`Aggiornamento automatico non disponibile: ${reason}`);
+          if (getAccessToken()) {
+            setAdminStatus(`Aggiornamento automatico non disponibile: ${reason}`);
+          }
           console.error("Supabase Realtime subscription failed:", error);
         }
       });
     } catch (error) {
-      setAdminStatus(`Aggiornamento automatico non disponibile: ${error.message}`);
+      if (getAccessToken()) {
+        setAdminStatus(`Aggiornamento automatico non disponibile: ${error.message}`);
+      }
       console.error("Could not start Supabase Realtime:", error);
-    }
-  }
-
-  function stopAdminRealtime() {
-    if (participantRefreshTimeout !== null) {
-      window.clearTimeout(participantRefreshTimeout);
-      participantRefreshTimeout = null;
-    }
-    if (realtimeClient && participantRealtimeChannel) {
-      const channel = participantRealtimeChannel;
-      participantRealtimeChannel = null;
-      realtimeClient.removeChannel(channel).catch((error) => {
-        console.error("Could not stop Supabase Realtime:", error);
-      });
     }
   }
 
@@ -425,7 +417,6 @@
         : error;
     } finally {
       localStorage.removeItem("santa-cloud-session");
-      stopAdminRealtime();
       adminMessage.hidden = true;
       await refreshAdmin();
       if (logoutError) {
@@ -539,6 +530,7 @@
     setStatus("Configura Supabase per aprire il laboratorio", true);
     submitButton.disabled = true;
   } else {
+    startParticipantRealtime();
     refreshWorkshopStatus();
     refreshPrizeList();
     refreshAdmin();
