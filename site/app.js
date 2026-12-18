@@ -6,11 +6,13 @@
   const emailInput = document.querySelector("#attendee-email");
   const verificationFields = document.querySelector("#verification-fields");
   const verificationCodeInput = document.querySelector("#verification-code");
+  const resendCodeButton = document.querySelector("#resend-code-button");
   const changeEmailButton = document.querySelector("#change-email-button");
   const submitButton = document.querySelector("#submit-button");
   const submitButtonLabel = submitButton.querySelector("span:first-child");
   const formMessage = document.querySelector("#form-message");
   const resultCard = document.querySelector("#result-card");
+  const resultKicker = document.querySelector("#result-kicker");
   const giftName = document.querySelector("#gift-name");
   const resultNote = document.querySelector("#result-note");
   const remainingCount = document.querySelector("#remaining-count");
@@ -39,8 +41,11 @@
   let participantRefreshTimeout = null;
   let signupStep = "details";
   let pendingRegistration = null;
+  let resendAvailableAt = 0;
+  let resendCountdownInterval = null;
   let registrationAllowed = true;
   let registrationSubmitting = false;
+  const pendingRegistrationStorageKey = "santa-cloud-pending-registration";
 
   const isConfigured =
     typeof config.supabaseUrl === "string" &&
@@ -85,7 +90,91 @@
     emailInput.disabled = !registrationAllowed || registrationSubmitting || !detailsStep;
     verificationCodeInput.disabled = !registrationAllowed || registrationSubmitting || detailsStep;
     submitButton.disabled = !registrationAllowed || registrationSubmitting;
+    updateResendButton();
     changeEmailButton.disabled = registrationSubmitting;
+  }
+
+  function updateResendButton() {
+    const secondsRemaining = Math.max(0, Math.ceil((resendAvailableAt - Date.now()) / 1000));
+    resendCodeButton.disabled =
+      !registrationAllowed ||
+      registrationSubmitting ||
+      signupStep !== "verification" ||
+      !pendingRegistration ||
+      secondsRemaining > 0;
+    resendCodeButton.textContent = secondsRemaining > 0
+      ? `Invia un nuovo codice tra ${secondsRemaining} ${secondsRemaining === 1 ? "secondo" : "secondi"}`
+      : "Invia un nuovo codice";
+
+    if (secondsRemaining === 0 && resendCountdownInterval !== null) {
+      window.clearInterval(resendCountdownInterval);
+      resendCountdownInterval = null;
+    }
+  }
+
+  function savePendingRegistration() {
+    if (!pendingRegistration) return;
+
+    try {
+      window.sessionStorage.setItem(pendingRegistrationStorageKey, JSON.stringify({
+        ...pendingRegistration,
+        resendAvailableAt
+      }));
+    } catch (error) {
+      console.error("Could not save pending participant registration:", error);
+    }
+  }
+
+  function clearPendingRegistration() {
+    pendingRegistration = null;
+    resendAvailableAt = 0;
+    if (resendCountdownInterval !== null) {
+      window.clearInterval(resendCountdownInterval);
+      resendCountdownInterval = null;
+    }
+    try {
+      window.sessionStorage.removeItem(pendingRegistrationStorageKey);
+    } catch (error) {
+      console.error("Could not clear pending participant registration:", error);
+    }
+    updateResendButton();
+  }
+
+  function startResendCooldown() {
+    resendAvailableAt = Date.now() + 30_000;
+    savePendingRegistration();
+    updateResendButton();
+    if (resendCountdownInterval !== null) {
+      window.clearInterval(resendCountdownInterval);
+    }
+    resendCountdownInterval = window.setInterval(updateResendButton, 250);
+  }
+
+  function restorePendingRegistration() {
+    try {
+      const saved = JSON.parse(
+        window.sessionStorage.getItem(pendingRegistrationStorageKey) ?? "null"
+      );
+      if (
+        !saved ||
+        typeof saved.name !== "string" ||
+        typeof saved.email !== "string" ||
+        !saved.email.includes("@")
+      ) {
+        return;
+      }
+
+      pendingRegistration = { name: saved.name, email: saved.email };
+      resendAvailableAt = Number(saved.resendAvailableAt) || 0;
+      nameInput.value = saved.name;
+      emailInput.value = saved.email;
+      setSignupStep("verification");
+      if (resendAvailableAt > Date.now()) {
+        resendCountdownInterval = window.setInterval(updateResendButton, 250);
+      }
+    } catch (error) {
+      console.error("Could not restore pending participant registration:", error);
+    }
   }
 
   function setSignupStep(step) {
@@ -259,6 +348,7 @@
         if (error) throw error;
 
         pendingRegistration = { name: attendeeName, email: attendeeEmail };
+        startResendCooldown();
         verificationCodeInput.value = "";
         setSignupStep("verification");
         formMessage.textContent = `Codice inviato a ${attendeeEmail}, inseriscilo per completare l'iscrizione`;
@@ -290,22 +380,27 @@
         accessToken
       );
 
-      giftName.textContent = "Iscrizione confermata";
+      resultKicker.textContent = result.already_registered
+        ? "ISCRIZIONE GIÀ PRESENTE"
+        : "ISCRIZIONE CONFERMATA";
+      giftName.textContent = result.already_registered
+        ? "Sei già iscritto"
+        : "Iscrizione confermata";
       resultNote.textContent = result.already_registered
         ? result.duplicate_reason === "email"
-          ? "Questa email è già iscritta, il premio sarà visibile dopo il sorteggio"
-          : "Questo nome era già iscritto, il premio sarà visibile dopo il sorteggio"
+          ? "Questa email è già iscritta: non è stata creata una seconda iscrizione."
+          : "Questo nome è già iscritto: non è stata creata una seconda iscrizione."
         : "Sei nella lista, il premio sarà visibile dopo il sorteggio";
       resultCard.hidden = false;
       nameInput.value = "";
       emailInput.value = "";
       verificationCodeInput.value = "";
-      pendingRegistration = null;
+      clearPendingRegistration();
       setSignupStep("details");
       updateWorkshopStatus(result);
     } catch (error) {
       if (otpVerified) {
-        pendingRegistration = null;
+        clearPendingRegistration();
         verificationCodeInput.value = "";
         setSignupStep("details");
       }
@@ -326,12 +421,47 @@
     }
   });
 
+  resendCodeButton.addEventListener("click", async () => {
+    if (
+      !pendingRegistration ||
+      Date.now() < resendAvailableAt ||
+      registrationSubmitting ||
+      !registrationAllowed
+    ) {
+      return;
+    }
+
+    formMessage.hidden = true;
+    registrationSubmitting = true;
+    startResendCooldown();
+    updateSignupControls();
+
+    try {
+      const { error } = await getParticipantAuthClient().auth.signInWithOtp({
+        email: pendingRegistration.email,
+        options: { shouldCreateUser: true }
+      });
+      if (error) throw error;
+
+      formMessage.textContent = `Nuovo codice inviato a ${pendingRegistration.email}`;
+      formMessage.hidden = false;
+    } catch (error) {
+      formMessage.textContent = error.message || "Non è stato possibile inviare un nuovo codice";
+      formMessage.hidden = false;
+      console.error("Could not resend participant verification code:", error);
+    } finally {
+      registrationSubmitting = false;
+      updateSignupControls();
+    }
+  });
+
   async function checkParticipantResult() {
     if (!nameInput.value.trim()) return;
     resultCard.hidden = true;
     try {
       const result = await callRpc("participant_result", { p_name: nameInput.value.trim() });
       if (result.draw_completed && result.gift_name) {
+        resultKicker.textContent = "IL TUO RISULTATO È…";
         giftName.textContent = result.gift_name;
         resultNote.textContent = "Questo è il premio assegnato al tuo nome";
         resultCard.hidden = false;
@@ -356,11 +486,13 @@
   });
 
   changeEmailButton.addEventListener("click", () => {
-    pendingRegistration = null;
+    clearPendingRegistration();
     verificationCodeInput.value = "";
     formMessage.hidden = true;
     setSignupStep("details");
   });
+
+  restorePendingRegistration();
 
   async function refreshAdmin() {
     const loggedIn = Boolean(getAccessToken());
