@@ -1,18 +1,24 @@
 # Santa Cloud
 
-Una piccola app per distribuire regali in modo casuale durante un evento. Il sito è statico e gratuito su GitHub Pages; Supabase Free conserva le registrazioni e assegna ogni regalo con una transazione nel database.
+Una piccola app per registrare i partecipanti a un evento e distribuire i regali con un sorteggio controllato dall'amministratore. Il sito è statico su GitHub Pages; Supabase conserva le registrazioni, autentica l'amministratore tramite GitHub e esegue il sorteggio nel database.
 
 ## Avvio rapido
 
 1. Crea un progetto gratuito su [Supabase](https://supabase.com/).
-2. In **SQL Editor**, esegui [`supabase/schema.sql`](supabase/schema.sql). L'inventario iniziale contiene Zaino, Felpa, Polo e T-shirt (1 ciascuno) e Penna (2). Se avevi già eseguito la versione precedente dello schema, esegui invece [`supabase/update-inventory.sql`](supabase/update-inventory.sql), prima di qualsiasi registrazione.
+2. In **SQL Editor**, esegui [`supabase/schema.sql`](supabase/schema.sql). L'inventario iniziale contiene Zaino, Felpa, Polo e T-shirt (1 ciascuno) e Penna (2). Per un database già esistente, esegui prima [`supabase/admin-draw-migration.sql`](supabase/admin-draw-migration.sql), poi `schema.sql`.
 3. In **Project Settings → API**, copia il Project URL e la chiave **anon/public** in `site/config.js`. La chiave `service_role` non deve mai essere inserita nel sito.
 4. In locale, servi la cartella `site` con un server statico (ad esempio `python3 -m http.server 8000 --directory site`) e apri `http://localhost:8000`.
-5. Per pubblicare, abilita **Settings → Pages → Build and deployment → GitHub Actions**. Il workflow pubblica `site/` a ogni push su `main`; l'URL sarà indicato in **Settings → Pages**.
+5. In Supabase, abilita il provider GitHub in **Authentication → Providers** e inserisci la Callback URL mostrata da Supabase nella GitHub OAuth App.
+6. Imposta l'URL del sito come autorizzato in Supabase: **Authentication → URL Configuration → Redirect URLs**.
+7. Per pubblicare, abilita **Settings → Pages → Build and deployment → GitHub Actions**. Il workflow pubblica `site/` a ogni push su `main`.
 
 ## Come funziona
 
-La funzione `register_and_assign` normalizza i nomi, consente una sola registrazione per nome e usa un lock transazionale per assegnare un'unità casuale tra quelle ancora disponibili. In caso di nome già registrato, restituisce lo stesso regalo; se l'inventario è esaurito, non crea una registrazione. Il sito mostra il numero di partecipanti e i regali rimasti, aggiornati ogni 10 secondi, senza pubblicare i nomi dei partecipanti.
+Le iscrizioni vengono raccolte dalla funzione `register_participant`, che normalizza i nomi e impedisce duplicati. Nessun regalo viene assegnato durante l'iscrizione.
+
+L'amministratore autorizzato con l'username GitHub `ugolopez` accede dal pulsante presente nella pagina, visualizza il numero di iscritti e preme **Concludi iscrizioni e sorteggia**. La funzione `run_draw` chiude le iscrizioni e usa un lock transazionale per assegnare in modo casuale ogni unità disponibile ai partecipanti. Il sorteggio viene impedito se i partecipanti sono più dei regali disponibili.
+
+Il sito mostra il numero di partecipanti senza pubblicare i nomi. Dopo il sorteggio, ogni persona può digitare di nuovo il proprio nome e vedere il regalo assegnato. L'elenco completo è visibile solo all'amministratore autenticato.
 
 Il frontend usa solo HTML, CSS e JavaScript nativi: non serve installare dipendenze. È pensato per una demo/evento; essendo una pagina pubblica senza account, non raccogliere dati sensibili. Per eventi aperti al pubblico, aggiungi protezioni anti-abuso (per esempio CAPTCHA e rate limiting) prima di affidarle un inventario di valore.
 

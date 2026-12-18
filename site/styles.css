@@ -44,6 +44,86 @@ input {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-login-button,
+.draw-button {
+  border: 0;
+  border-radius: 999px;
+  background: var(--forest);
+  color: white;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 11px 16px;
+}
+
+.admin-login-button:hover,
+.draw-button:hover {
+  background: var(--green);
+}
+
+.admin-login-button[hidden],
+.admin-panel[hidden],
+.admin-results[hidden] {
+  display: none;
+}
+
+.admin-panel {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 24px;
+  margin: 28px 0;
+  padding: 28px 34px;
+  border: 1px solid rgb(18 60 53 / 12%);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 88%);
+}
+
+.admin-panel h2 {
+  margin: 5px 0 0;
+  color: var(--forest);
+}
+
+.admin-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: right;
+}
+
+.admin-actions span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.draw-button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.admin-results {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-results div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--cream);
+  font-size: 13px;
   padding: 32px 0;
   border-bottom: 1px solid rgb(18 60 53 / 12%);
 }
@@ -413,6 +493,28 @@ h1 span {
 
   .topbar {
     padding: 23px 0;
+  }
+
+  .topbar-actions {
+    gap: 8px;
+  }
+
+  .event-label {
+    display: none;
+  }
+
+  .admin-panel {
+    grid-template-columns: 1fr;
+    padding: 24px;
+  }
+
+  .admin-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .admin-results {
+    grid-template-columns: 1fr;
   }
 
   .hero {

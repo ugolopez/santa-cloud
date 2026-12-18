@@ -11,6 +11,12 @@
   const participantCount = document.querySelector("#participant-count");
   const stockBar = document.querySelector("#stock-bar");
   const statusMessage = document.querySelector("#status-message");
+  const adminLoginButton = document.querySelector("#admin-login-button");
+  const adminLogoutButton = document.querySelector("#admin-logout-button");
+  const adminPanel = document.querySelector("#admin-panel");
+  const adminStatus = document.querySelector("#admin-status");
+  const drawButton = document.querySelector("#draw-button");
+  const adminResults = document.querySelector("#admin-results");
 
   const isConfigured =
     typeof config.supabaseUrl === "string" &&
@@ -22,57 +28,83 @@
 
   let totalGifts = 0;
 
+  function getAccessToken() {
+    try {
+      return JSON.parse(localStorage.getItem("santa-cloud-session") ?? "null")?.access_token || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function storeOAuthSession() {
+    if (!window.location.hash.startsWith("#")) return;
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const accessToken = params.get("access_token");
+    if (!accessToken) return;
+    localStorage.setItem("santa-cloud-session", JSON.stringify({
+      access_token: accessToken,
+      refresh_token: params.get("refresh_token"),
+      expires_at: params.get("expires_at")
+    }));
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
+
+  storeOAuthSession();
+
   function setStatus(message, isError = false) {
     statusMessage.textContent = message;
     statusMessage.classList.toggle("error", isError);
   }
 
   async function callRpc(functionName, payload = {}) {
+    const accessToken = getAccessToken();
     const response = await fetch(
       `${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/${functionName}`,
       {
         method: "POST",
         headers: {
           apikey: config.supabaseAnonKey,
-          Authorization: `Bearer ${config.supabaseAnonKey}`,
+          Authorization: `Bearer ${accessToken || config.supabaseAnonKey}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify(payload)
       }
     );
-
     const result = await response.json().catch(() => null);
     if (!response.ok) {
-      const message = result?.message || result?.details || "Richiesta non riuscita.";
-      throw new Error(message);
+      throw new Error(result?.message || result?.details || "Richiesta non riuscita.");
     }
-
     return result;
   }
 
   function updateWorkshopStatus(status) {
-    const remaining = Number(status.remaining_gifts);
     const participants = Number(status.participants_count);
     totalGifts = Number(status.total_gifts);
+    const registrationsOpen = status.registrations_open;
+    const drawCompleted = status.draw_completed;
 
-    if (![remaining, participants, totalGifts].every(Number.isFinite)) {
+    if (![participants, totalGifts].every(Number.isFinite)) {
       throw new Error("Il laboratorio ha restituito uno stato non valido.");
     }
 
-    remainingCount.textContent = String(remaining);
+    remainingCount.textContent = drawCompleted
+      ? String(status.remaining_gifts)
+      : String(totalGifts);
     participantCount.textContent = String(participants);
-    const claimed = Math.max(0, totalGifts - remaining);
-    const percentClaimed = totalGifts > 0 ? Math.min(100, (claimed / totalGifts) * 100) : 0;
-    stockBar.style.width = `${percentClaimed}%`;
+    stockBar.style.width = "0%";
 
-    if (remaining === 0) {
-      setStatus("Tutti i regali sono stati assegnati.");
+    if (drawCompleted) {
+      setStatus("Sorteggio completato.");
+      submitButton.disabled = true;
+      nameInput.disabled = true;
+    } else if (!registrationsOpen) {
+      setStatus("Le iscrizioni sono chiuse.");
       submitButton.disabled = true;
       nameInput.disabled = true;
     } else {
-      setStatus("Laboratorio connesso · aggiornato ogni 10 s");
       submitButton.disabled = false;
       nameInput.disabled = false;
+      setStatus("Laboratorio connesso · aggiornato ogni 10 s");
     }
   }
 
@@ -99,38 +131,121 @@
 
     submitButton.disabled = true;
     nameInput.disabled = true;
-    submitButton.querySelector("span:first-child").textContent = "Un momento…";
+    submitButton.querySelector("span:first-child").textContent = "Mi iscrivo…";
 
     try {
-      const result = await callRpc("register_and_assign", {
+      const result = await callRpc("register_participant", {
         p_name: nameInput.value.trim()
       });
 
-      giftName.textContent = result.gift_name;
+      giftName.textContent = "Iscrizione confermata";
       resultNote.textContent = result.already_registered
-        ? "Questo nome era già registrato: ritrovi la stessa assegnazione."
-        : "Il tuo regalo è stato riservato. Buone feste!";
+        ? "Questo nome era già iscritto. Il risultato comparirà dopo il sorteggio."
+        : "Sei nella lista. Il risultato comparirà dopo il sorteggio.";
       resultCard.hidden = false;
       updateWorkshopStatus(result);
     } catch (error) {
-      formMessage.textContent = error.message || "Non è stato possibile assegnare il regalo.";
+      formMessage.textContent = error.message || "Non è stato possibile completare l'iscrizione.";
       formMessage.hidden = false;
       await refreshWorkshopStatus();
       console.error("Could not assign a gift:", error);
     } finally {
-      submitButton.querySelector("span:first-child").textContent = "Pesca il mio regalo";
-      if (totalGifts > 0 && Number(remainingCount.textContent) > 0) {
-        submitButton.disabled = false;
-        nameInput.disabled = false;
-      }
+      submitButton.querySelector("span:first-child").textContent = "Iscrivimi al sorteggio";
     }
   });
+
+  async function checkParticipantResult() {
+    if (!nameInput.value.trim()) return;
+    resultCard.hidden = true;
+    try {
+      const result = await callRpc("participant_result", { p_name: nameInput.value.trim() });
+      if (result.draw_completed && result.gift_name) {
+        giftName.textContent = result.gift_name;
+        resultNote.textContent = "Questo è il regalo assegnato al tuo nome.";
+        resultCard.hidden = false;
+      }
+    } catch (error) {
+      console.error("Could not retrieve participant result:", error);
+    }
+  }
+
+  async function refreshAdmin() {
+    const loggedIn = Boolean(getAccessToken());
+    adminLoginButton.hidden = loggedIn;
+    adminLogoutButton.hidden = !loggedIn;
+    adminPanel.hidden = !loggedIn;
+    if (!loggedIn) return;
+
+    try {
+      const status = await callRpc("admin_status");
+      adminStatus.textContent = status.draw_completed
+        ? `Sorteggio completato · ${status.participants_count} partecipanti`
+        : `${status.participants_count} iscritti · iscrizioni ${status.registrations_open ? "aperte" : "chiuse"}`;
+      drawButton.disabled = status.draw_completed;
+      drawButton.textContent = status.draw_completed
+        ? "Sorteggio già completato"
+        : "Concludi iscrizioni e sorteggia";
+      if (status.draw_completed) await refreshAdminResults();
+    } catch (error) {
+      adminPanel.hidden = true;
+      adminLoginButton.hidden = false;
+      adminLogoutButton.hidden = true;
+      console.error("Administrator check failed:", error);
+    }
+  }
+
+  async function refreshAdminResults() {
+    try {
+      const results = await callRpc("admin_results");
+      adminResults.hidden = false;
+      adminResults.innerHTML = results.map((row) =>
+        `<div><span>${escapeHtml(row.display_name)}</span><strong>${escapeHtml(row.gift_name)}</strong></div>`
+      ).join("");
+    } catch (error) {
+      adminStatus.textContent = error.message;
+    }
+  }
+
+  function escapeHtml(value) {
+    const element = document.createElement("div");
+    element.textContent = value ?? "";
+    return element.innerHTML;
+  }
+
+  adminLoginButton.addEventListener("click", async () => {
+    const redirectTo = encodeURIComponent(window.location.href.split(/[?#]/)[0]);
+    window.location.assign(
+      `${config.supabaseUrl.replace(/\/$/, "")}/auth/v1/authorize?provider=github&redirect_to=${redirectTo}`
+    );
+  });
+
+  adminLogoutButton.addEventListener("click", () => {
+    localStorage.removeItem("santa-cloud-session");
+    refreshAdmin();
+  });
+
+  drawButton.addEventListener("click", async () => {
+    if (!confirm("Chiudere le iscrizioni ed effettuare il sorteggio ora?")) return;
+    drawButton.disabled = true;
+    try {
+      const result = await callRpc("run_draw");
+      adminStatus.textContent = `Sorteggio completato · ${result.assigned_count} assegnazioni`;
+      await refreshAdmin();
+    } catch (error) {
+      adminStatus.textContent = error.message;
+      drawButton.disabled = false;
+    }
+  });
+
+  nameInput.addEventListener("change", checkParticipantResult);
 
   if (!isConfigured) {
     setStatus("Configura Supabase per aprire il laboratorio.", true);
     submitButton.disabled = true;
   } else {
     refreshWorkshopStatus();
+    refreshAdmin();
     window.setInterval(refreshWorkshopStatus, 10_000);
+    window.setInterval(checkParticipantResult, 10_000);
   }
 })();
