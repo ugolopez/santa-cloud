@@ -438,7 +438,12 @@ security definer
 set search_path = ''
 as $$
   select jsonb_build_object(
-    'remaining_gifts', (select coalesce(sum(p.remaining_stock), 0) from public.prizes as p),
+    'remaining_gifts',
+      (select coalesce(sum(p.remaining_stock), 0) from public.prizes as p)
+      + case when s.draw_completed then (
+        select count(*) from public.participants as attendee
+        where attendee.prize_id is not null and attendee.prize_claim_status = 'pending'
+      ) else 0 end,
     'participants_count', (select count(*) from public.participants),
     'total_gifts', (select coalesce(sum(p.initial_stock), 0) from public.prizes as p),
     'registrations_open', s.registrations_open,
@@ -448,18 +453,30 @@ as $$
   where s.id = 1;
 $$;
 
+drop function if exists public.prize_list();
 create or replace function public.prize_list()
-returns table(name text, quantity integer)
+returns table(name text, quantity integer, available_quantity integer, pending_quantity integer)
 language sql
 security definer
 set search_path = ''
 as $$
   select prize.name,
-         case when settings.draw_completed then prize.remaining_stock else prize.initial_stock end
+         case when settings.draw_completed
+           then prize.remaining_stock + pending.quantity
+           else prize.initial_stock end,
+         case when settings.draw_completed then prize.remaining_stock else prize.initial_stock end,
+         case when settings.draw_completed then pending.quantity else 0 end
   from public.prizes as prize
   cross join public.event_settings as settings
+  cross join lateral (
+    select count(*)::integer as quantity
+    from public.participants as attendee
+    where attendee.prize_id = prize.id and attendee.prize_claim_status = 'pending'
+  ) as pending
   where settings.id = 1
-    and (case when settings.draw_completed then prize.remaining_stock else prize.initial_stock end) > 0
+    and (case when settings.draw_completed
+      then prize.remaining_stock + pending.quantity
+      else prize.initial_stock end) > 0
   order by prize.name;
 $$;
 
