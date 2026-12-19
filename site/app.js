@@ -424,7 +424,7 @@
         ? result.duplicate_reason === "email"
           ? "Questa email è già iscritta: non è stata creata una seconda iscrizione."
           : "Questo nome è già iscritto: non è stata creata una seconda iscrizione."
-        : "Sei nella lista, il premio sarà visibile dopo il sorteggio";
+        : `Iscrizione confermata con il nome “${result.display_name}”. Ti servirà per ritrovare il risultato dopo il sorteggio.`;
       resultCard.hidden = false;
       nameInput.value = "";
       emailInput.value = "";

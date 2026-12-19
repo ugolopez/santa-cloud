@@ -401,13 +401,16 @@ set search_path = ''
 as $$
 declare
   v_display_name text;
+  v_base_display_name text;
   v_normalized_name text;
   v_normalized_email text;
   v_email_confirmed_at timestamptz;
   v_existing boolean;
+  v_name_suffix integer := 1;
   v_participant_id uuid;
 begin
   v_display_name := btrim(regexp_replace(coalesce(p_name, ''), '[[:space:]]+', ' ', 'g'));
+  v_base_display_name := v_display_name;
   v_normalized_name := lower(v_display_name);
 
   if char_length(v_display_name) < 2 or char_length(v_display_name) > 60 then
@@ -454,22 +457,15 @@ begin
     );
   end if;
 
-  select participant.id
-  into v_participant_id
-  from public.participants as participant
-  where participant.normalized_name = v_normalized_name;
-
-  if v_participant_id is not null then
-    return jsonb_build_object(
-      'already_registered', true,
-      'duplicate_reason', 'name',
-      'participants_count', (select count(*) from public.participants),
-      'total_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
-      'remaining_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
-      'registrations_open', true,
-      'draw_completed', false
-    );
-  end if;
+  while exists (
+    select 1
+    from public.participants as participant
+    where participant.normalized_name = v_normalized_name
+  ) loop
+    v_name_suffix := v_name_suffix + 1;
+    v_display_name := v_base_display_name || ' ' || v_name_suffix::text;
+    v_normalized_name := lower(v_display_name);
+  end loop;
 
   insert into public.participants (display_name, normalized_name)
   values (v_display_name, v_normalized_name)
@@ -481,6 +477,7 @@ begin
   return jsonb_build_object(
     'already_registered', false,
     'duplicate_reason', null,
+    'display_name', v_display_name,
     'participants_count', (select count(*) from public.participants),
     'total_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
     'remaining_gifts', (select coalesce(sum(initial_stock), 0) from public.prizes),
