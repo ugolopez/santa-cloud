@@ -24,7 +24,7 @@ create table if not exists public.participant_contacts (
 
 create table if not exists public.participant_notification_outbox (
   id bigint generated always as identity primary key,
-  event_type text not null check (event_type in ('registration_closed', 'registration_reopened', 'participant_removed')),
+  event_type text not null,
   recipient_email text not null,
   participant_name text not null,
   request_id bigint,
@@ -32,6 +32,12 @@ create table if not exists public.participant_notification_outbox (
   last_error text,
   created_at timestamptz not null default now()
 );
+
+alter table public.participant_notification_outbox
+  drop constraint if exists participant_notification_outbox_event_type_check;
+alter table public.participant_notification_outbox
+  add constraint participant_notification_outbox_event_type_check
+  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed'));
 
 create table if not exists public.participant_email_request_limits (
   normalized_email text primary key,
@@ -126,6 +132,9 @@ begin
   end if;
 
   case v_notification.event_type
+    when 'registration_confirmed' then
+      v_subject := 'Iscrizione confermata — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLa tua iscrizione a Santa Cloud è stata confermata. Il nome assegnato alla tua iscrizione è "' || v_notification.participant_name || E'".\nConservalo per identificare la tua partecipazione e il risultato del sorteggio.';
     when 'registration_closed' then
       v_subject := 'Iscrizioni chiuse — Santa Cloud';
       v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLe iscrizioni al sorteggio sono state chiuse';
@@ -473,6 +482,13 @@ begin
 
   insert into public.participant_contacts (participant_id, auth_user_id, normalized_email)
   values (v_participant_id, auth.uid(), v_normalized_email);
+
+  insert into public.participant_notification_outbox (
+    event_type,
+    recipient_email,
+    participant_name
+  )
+  values ('registration_confirmed', v_normalized_email, v_display_name);
 
   return jsonb_build_object(
     'already_registered', false,
