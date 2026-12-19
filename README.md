@@ -58,4 +58,4 @@ Il frontend non richiede una build né pacchetti da installare; usa HTML, CSS e 
 
 ## Gestire l'inventario
 
-Nella dashboard usa **Gestione premi → Aggiungi premio**. Inserisci il nome, la quantità e, se disponibili, una descrizione e una foto JPEG, PNG o WebP fino a 2 MB. Puoi aggiungere, modificare o eliminare premi anche con iscrizioni aperte e partecipanti già iscritti, fino al sorteggio. Serve almeno un premio per aprire le iscrizioni e per effettuare il sorteggio. Dopo il sorteggio la lista è bloccata fino al reset. Le foto sono pubbliche: non caricare immagini riservate.
+Nella dashboard usa **Gestione premi → Aggiungi premio**. Inserisci il nome, la quantità e, se disponibili, una descrizione e una foto JPEG, PNG o WebP fino a 2 MB. La foto può essere scelta come file, incollata mentre il modulo è aperto o trascinata nell'apposita area. Puoi aggiungere, modificare o eliminare premi anche con iscrizioni aperte e partecipanti già iscritti, fino al sorteggio. Serve almeno un premio per aprire le iscrizioni e per effettuare il sorteggio. Dopo il sorteggio la lista è bloccata fino al reset. Le foto sono pubbliche: non caricare immagini riservate.

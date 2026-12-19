@@ -7,10 +7,10 @@
     <meta name="description" content="Registrati al workshop di Santa Cloud e scopri il tuo premio">
     <title>Santa Cloud — La lotteria dei premi</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-    <link rel="stylesheet" href="./styles.css?v=11">
+    <link rel="stylesheet" href="./styles.css?v=12">
     <script src="./config.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1" defer></script>
-    <script src="./app.js?v=25" defer></script>
+    <script src="./app.js?v=26" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -145,6 +145,14 @@
               <input id="prize-quantity" type="number" min="1" max="2147483647" value="1" required>
               <label for="prize-image">Foto (JPEG, PNG o WebP, massimo 2 MB)</label>
               <input id="prize-image" type="file" accept="image/jpeg,image/png,image/webp">
+              <div id="prize-image-drop" class="prize-image-drop" tabindex="0">
+                Trascina qui una foto oppure incollala con Ctrl+V o ⌘+V.
+              </div>
+              <div id="prize-image-selection" class="prize-image-selection" hidden>
+                <img id="prize-image-preview" alt="Anteprima della foto selezionata">
+                <span id="prize-image-name" role="status" aria-live="polite"></span>
+                <button id="prize-image-clear" type="button">Rimuovi foto selezionata</button>
+              </div>
               <label id="prize-remove-image-label" hidden><input id="prize-remove-image" type="checkbox"> Rimuovi la foto attuale</label>
               <div class="prize-form-actions">
                 <button class="draw-button" type="submit" name="action" value="add">Salva e aggiungi un altro</button>

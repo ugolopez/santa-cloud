@@ -205,6 +205,40 @@ input {
   margin-top: 8px;
 }
 
+.prize-image-drop {
+  padding: 18px;
+  border: 2px dashed rgb(18 60 53 / 35%);
+  border-radius: 8px;
+  background: #f0f5f2;
+  line-height: 1.5;
+}
+
+.prize-image-drop.is-dragging,
+.prize-image-drop:focus-visible {
+  border-color: var(--forest);
+  background: #e2eee8;
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+}
+
+.prize-image-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.prize-image-selection img {
+  width: 72px;
+  height: 72px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.prize-image-selection span {
+  overflow-wrap: anywhere;
+}
+
 .prize-image {
   display: block;
   width: 52px;
