@@ -43,6 +43,11 @@
   const prizeDescription = document.querySelector("#prize-description");
   const prizeQuantity = document.querySelector("#prize-quantity");
   const prizeImage = document.querySelector("#prize-image");
+  const prizeImageDrop = document.querySelector("#prize-image-drop");
+  const prizeImageSelection = document.querySelector("#prize-image-selection");
+  const prizeImagePreview = document.querySelector("#prize-image-preview");
+  const prizeImageName = document.querySelector("#prize-image-name");
+  const prizeImageClear = document.querySelector("#prize-image-clear");
   const prizeRemoveImage = document.querySelector("#prize-remove-image");
   const prizeRemoveImageLabel = document.querySelector("#prize-remove-image-label");
   const prizeFormMessage = document.querySelector("#prize-form-message");
@@ -63,6 +68,10 @@
   let adminPrizes = [];
   let editingPrize = null;
   let savingPrize = false;
+  let selectedPrizeImage = null;
+  let prizeImagePreviewUrl = null;
+  let invalidPrizeImage = false;
+  const prizeImageExtensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
   const pendingRegistrationStorageKey = "santa-cloud-pending-registration";
 
   const isConfigured =
@@ -396,9 +405,46 @@
       : "<li>Nessun premio aggiunto.</li>";
   }
 
+  function clearPrizeImage() {
+    if (prizeImagePreviewUrl) URL.revokeObjectURL(prizeImagePreviewUrl);
+    prizeImagePreviewUrl = null;
+    selectedPrizeImage = null;
+    invalidPrizeImage = false;
+    prizeImage.value = "";
+    prizeImagePreview.removeAttribute("src");
+    prizeImageSelection.hidden = true;
+    prizeImageName.textContent = "";
+  }
+
+  function selectPrizeImage(files) {
+    const selectedFiles = Array.from(files);
+    const file = selectedFiles[0];
+    if (selectedFiles.length !== 1 || !file || !Object.hasOwn(prizeImageExtensions, file.type) || file.size === 0 || file.size > 2 * 1024 * 1024) {
+      invalidPrizeImage = true;
+      prizeImage.value = "";
+      if (!selectedPrizeImage) {
+        prizeImagePreview.hidden = true;
+        prizeImageName.textContent = "Foto non valida";
+      }
+      prizeImageSelection.hidden = false;
+      prizeFormMessage.textContent = "Scegli una sola foto JPEG, PNG o WebP non vuota, di massimo 2 MB.";
+      return;
+    }
+    clearPrizeImage();
+    selectedPrizeImage = file;
+    prizeRemoveImage.checked = false;
+    prizeImagePreviewUrl = URL.createObjectURL(file);
+    prizeImagePreview.src = prizeImagePreviewUrl;
+    prizeImagePreview.hidden = false;
+    prizeImageName.textContent = file.name || "Foto incollata";
+    prizeImageSelection.hidden = false;
+    prizeFormMessage.textContent = "";
+  }
+
   function openPrizeForm(prize = null) {
     editingPrize = prize;
     prizeForm.reset();
+    clearPrizeImage();
     prizeName.value = prize?.name || "";
     prizeDescription.value = prize?.description || "";
     prizeQuantity.value = prize?.quantity ?? 1;
@@ -624,6 +670,9 @@
     adminLogoutButton.hidden = !loggedIn;
     setAdminStatus("");
     if (!loggedIn) {
+      clearPrizeImage();
+      prizeForm.hidden = true;
+      addPrizeButton.hidden = false;
       adminPanel.hidden = true;
       participantArea.hidden = false;
       adminState = null;
@@ -640,6 +689,9 @@
       prizeEditor.hidden = !canEditPrizes;
       prizeEditorLocked.hidden = canEditPrizes;
       if (!canEditPrizes) {
+        clearPrizeImage();
+        prizeForm.hidden = true;
+        addPrizeButton.hidden = false;
         prizeEditorLocked.textContent = "I premi non sono modificabili dopo il sorteggio. Per un nuovo evento, usa il reset.";
       }
       registrationToggleButton.hidden = status.draw_completed;
@@ -846,9 +898,66 @@
 
   addPrizeButton.addEventListener("click", () => openPrizeForm());
   prizeFormCancel.addEventListener("click", () => {
+    clearPrizeImage();
     prizeForm.hidden = true;
     addPrizeButton.hidden = false;
     prizeFormMessage.textContent = "";
+  });
+
+  prizeImage.addEventListener("change", () => {
+    if (prizeImage.files.length) selectPrizeImage(prizeImage.files);
+    else {
+      clearPrizeImage();
+      prizeFormMessage.textContent = "";
+    }
+  });
+
+  prizeImageClear.addEventListener("click", () => {
+    clearPrizeImage();
+    prizeFormMessage.textContent = "";
+  });
+
+  prizeImageDrop.addEventListener("dragover", (event) => {
+    if (savingPrize || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    prizeImageDrop.classList.add("is-dragging");
+  });
+
+  prizeImageDrop.addEventListener("dragleave", () => {
+    prizeImageDrop.classList.remove("is-dragging");
+  });
+
+  prizeImageDrop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    prizeImageDrop.classList.remove("is-dragging");
+    if (!savingPrize) selectPrizeImage(event.dataTransfer.files);
+  });
+
+  document.addEventListener("dragover", (event) => {
+    if (!adminPanel.hidden && !prizeEditor.hidden && !prizeForm.hidden && Array.from(event.dataTransfer.types).includes("Files")) {
+      event.preventDefault();
+    }
+  });
+
+  document.addEventListener("drop", (event) => {
+    if (!adminPanel.hidden && !prizeEditor.hidden && !prizeForm.hidden && Array.from(event.dataTransfer.types).includes("Files")) {
+      event.preventDefault();
+      if (!prizeImageDrop.contains(event.target)) {
+        prizeFormMessage.textContent = "Trascina la foto nell'apposita area.";
+      }
+    }
+  });
+
+  document.addEventListener("paste", (event) => {
+    if (savingPrize || adminPanel.hidden || prizeEditor.hidden || prizeForm.hidden) return;
+    const images = Array.from(event.clipboardData?.items || [])
+      .filter((item) => item.kind === "file")
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    if (!images.length) return;
+    event.preventDefault();
+    selectPrizeImage(images);
   });
 
   adminPrizeList.addEventListener("click", async (event) => {
@@ -869,6 +978,7 @@
       await callRpc("delete_prize", { p_id: prize.id });
       if (String(editingPrize?.id) === String(prize.id)) {
         editingPrize = null;
+        clearPrizeImage();
         prizeForm.hidden = true;
         addPrizeButton.hidden = false;
       }
@@ -891,10 +1001,9 @@
   prizeForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (savingPrize) return;
-    const file = prizeImage.files[0];
-    const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-    if (file && (!extensions[file.type] || file.size > 2 * 1024 * 1024 || file.size === 0)) {
-      prizeFormMessage.textContent = "Scegli una foto JPEG, PNG o WebP non vuota, di massimo 2 MB.";
+    const file = selectedPrizeImage;
+    if (invalidPrizeImage) {
+      prizeFormMessage.textContent = "Scegli una sola foto JPEG, PNG o WebP non vuota, di massimo 2 MB.";
       return;
     }
     if (file && prizeRemoveImage.checked) {
@@ -903,12 +1012,13 @@
     }
     savingPrize = true;
     for (const button of prizeForm.querySelectorAll("button")) button.disabled = true;
+    prizeImage.disabled = true;
     prizeFormMessage.textContent = "Salvataggio in corso…";
     let uploadedPath = null;
     let saved = false;
     try {
       if (file) {
-        uploadedPath = `images/${crypto.randomUUID()}.${extensions[file.type]}`;
+        uploadedPath = `images/${crypto.randomUUID()}.${prizeImageExtensions[file.type]}`;
         await storageRequest(`/${uploadedPath}`, {
           method: "POST",
           headers: { "Content-Type": file.type, "x-upsert": "false" },
@@ -938,6 +1048,7 @@
         openPrizeForm();
         prizeFormMessage.textContent = `Premio salvato.${cleanupWarning}`;
       } else {
+        clearPrizeImage();
         prizeForm.hidden = true;
         addPrizeButton.hidden = false;
         setAdminStatus(`Premio salvato.${cleanupWarning}`);
@@ -955,6 +1066,7 @@
     } finally {
       savingPrize = false;
       for (const button of prizeForm.querySelectorAll("button")) button.disabled = false;
+      prizeImage.disabled = false;
     }
   });
 
