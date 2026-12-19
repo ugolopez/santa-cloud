@@ -414,9 +414,10 @@
         accessToken
       );
 
+      resultKicker.hidden = !result.already_registered;
       resultKicker.textContent = result.already_registered
         ? "ISCRIZIONE GIÀ PRESENTE"
-        : "ISCRIZIONE CONFERMATA";
+        : "";
       giftName.textContent = result.already_registered
         ? "Sei già iscritto"
         : "Iscrizione confermata";
@@ -424,7 +425,7 @@
         ? result.duplicate_reason === "email"
           ? "Questa email è già iscritta: non è stata creata una seconda iscrizione."
           : "Questo nome è già iscritto: non è stata creata una seconda iscrizione."
-        : `Iscrizione confermata con il nome “${result.display_name}”. Ti servirà per ritrovare il risultato dopo il sorteggio.`;
+        : "Attendi il sorteggio per sapere se hai vinto";
       resultCard.hidden = false;
       nameInput.value = "";
       emailInput.value = "";
@@ -492,6 +493,7 @@
     try {
       const result = await callRpc("participant_result", { p_name: nameInput.value.trim() });
       if (result.draw_completed && result.gift_name) {
+        resultKicker.hidden = false;
         resultKicker.textContent = "IL TUO RISULTATO È…";
         giftName.textContent = result.gift_name;
         resultNote.textContent = "Questo è il premio assegnato al tuo nome";
