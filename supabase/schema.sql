@@ -1796,15 +1796,23 @@ begin
 end;
 $$;
 
-create or replace function public.reset_workshop()
+drop function if exists public.reset_workshop();
+drop function if exists public.reset_workshop(boolean);
+
+create or replace function public.reset_workshop(p_reset_prizes boolean default false)
 returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_prize_images jsonb := '[]'::jsonb;
 begin
   if not public.is_platform_admin() then
     raise exception 'Accesso amministratore richiesto';
+  end if;
+  if p_reset_prizes is null then
+    raise exception 'Scegli se eliminare o mantenere i premi';
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
@@ -1819,9 +1827,19 @@ begin
   delete from public.participants
   where id is not null;
 
-  update public.prizes
-  set remaining_stock = initial_stock
-  where remaining_stock is distinct from initial_stock;
+  if p_reset_prizes then
+    select coalesce(jsonb_agg(image_path), '[]'::jsonb)
+    into v_prize_images
+    from public.prizes
+    where image_path is not null;
+
+    delete from public.prizes
+    where id is not null;
+  else
+    update public.prizes
+    set remaining_stock = initial_stock
+    where remaining_stock is distinct from initial_stock;
+  end if;
 
   update public.event_settings
   set registrations_open = false,
@@ -1832,7 +1850,9 @@ begin
   return jsonb_build_object(
     'registrations_open', false,
     'draw_completed', false,
-    'participants_count', 0
+    'participants_count', 0,
+    'prizes_reset', p_reset_prizes,
+    'prize_images', v_prize_images
   );
 end;
 $$;
@@ -1858,7 +1878,7 @@ revoke all on function public.delete_prize(bigint) from public, anon, authentica
 revoke all on function public.admin_status() from public, anon, authenticated;
 revoke all on function public.admin_results() from public, anon, authenticated;
 revoke all on function public.run_draw() from public, anon, authenticated;
-revoke all on function public.reset_workshop() from public, anon, authenticated;
+revoke all on function public.reset_workshop(boolean) from public, anon, authenticated;
 revoke all on function public.set_registration_state(boolean, boolean) from public, anon, authenticated;
 revoke all on function public.set_prize_claim_status(uuid, text) from public, anon, authenticated;
 revoke all on function public.undo_prize_forfeiture(uuid, uuid) from public, anon, authenticated;
@@ -1875,7 +1895,7 @@ grant execute on function public.save_prize(bigint, text, text, integer, text) t
 grant execute on function public.delete_prize(bigint) to authenticated;
 grant execute on function public.admin_results() to authenticated;
 grant execute on function public.run_draw() to authenticated;
-grant execute on function public.reset_workshop() to authenticated;
+grant execute on function public.reset_workshop(boolean) to authenticated;
 grant execute on function public.set_registration_state(boolean, boolean) to authenticated;
 grant execute on function public.set_prize_claim_status(uuid, text) to authenticated;
 grant execute on function public.undo_prize_forfeiture(uuid, uuid) to authenticated;
