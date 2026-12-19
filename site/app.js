@@ -419,24 +419,37 @@
   function selectPrizeImage(files) {
     const selectedFiles = Array.from(files);
     const file = selectedFiles[0];
-    if (selectedFiles.length !== 1 || !file || !Object.hasOwn(prizeImageExtensions, file.type) || file.size === 0 || file.size > 2 * 1024 * 1024) {
+    const mimeByExtension = {
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      png: "image/png",
+      webp: "image/webp"
+    };
+    const normalizedFile = file ? (() => {
+      if (Object.hasOwn(prizeImageExtensions, file.type)) return file;
+      const extension = file.name?.toLowerCase().match(/\.([^.]+)$/)?.[1];
+      const normalizedType = mimeByExtension[extension];
+      if (!normalizedType) return file;
+      return new File([file], file.name || "foto-incollata", { type: normalizedType });
+    })() : null;
+    const fileToValidate = normalizedFile;
+    if (selectedFiles.length !== 1 || !fileToValidate || !Object.hasOwn(prizeImageExtensions, fileToValidate.type) || fileToValidate.size === 0 || fileToValidate.size > 2 * 1024 * 1024) {
+      clearPrizeImage();
       invalidPrizeImage = true;
-      prizeImage.value = "";
-      if (!selectedPrizeImage) {
-        prizeImagePreview.hidden = true;
-        prizeImageName.textContent = "Foto non valida";
-      }
+      prizeRemoveImage.checked = false;
+      prizeImagePreview.hidden = true;
+      prizeImageName.textContent = "Foto non valida";
       prizeImageSelection.hidden = false;
       prizeFormMessage.textContent = "Scegli una sola foto JPEG, PNG o WebP non vuota, di massimo 2 MB.";
       return;
     }
     clearPrizeImage();
-    selectedPrizeImage = file;
+    selectedPrizeImage = fileToValidate;
     prizeRemoveImage.checked = false;
-    prizeImagePreviewUrl = URL.createObjectURL(file);
+    prizeImagePreviewUrl = URL.createObjectURL(fileToValidate);
     prizeImagePreview.src = prizeImagePreviewUrl;
     prizeImagePreview.hidden = false;
-    prizeImageName.textContent = file.name || "Foto incollata";
+    prizeImageName.textContent = fileToValidate.name || "Foto incollata";
     prizeImageSelection.hidden = false;
     prizeFormMessage.textContent = "";
   }
@@ -953,7 +966,13 @@
     if (savingPrize || adminPanel.hidden || prizeEditor.hidden || prizeForm.hidden) return;
     const images = Array.from(event.clipboardData?.items || [])
       .filter((item) => item.kind === "file")
-      .map((item) => item.getAsFile())
+      .map((item) => {
+        const file = item.getAsFile();
+        if (!file || Object.hasOwn(prizeImageExtensions, file.type)) return file;
+        if (!Object.hasOwn(prizeImageExtensions, item.type)) return file;
+        const extension = prizeImageExtensions[item.type];
+        return new File([file], `foto-incollata.${extension}`, { type: item.type });
+      })
       .filter(Boolean);
     if (!images.length) return;
     event.preventDefault();
