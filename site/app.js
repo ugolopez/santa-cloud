@@ -778,15 +778,20 @@
         p_status: status
       });
       await Promise.all([refreshAdminResults(), refreshWorkshopStatus(), refreshPrizeList()]);
+      let message;
       if (result.status === "collected") {
-        setAdminStatus("Ritiro del premio registrato");
+        message = "Ritiro del premio registrato";
       } else if (result.status === "pending") {
-        setAdminStatus("Premio riportato in attesa di ritiro");
+        message = "Premio riportato in attesa di ritiro";
       } else if (result.outcome === "reassigned") {
-        setAdminStatus(`Premio ${result.prize_name} riassegnato a ${result.replacement_name}`);
+        message = `Premio ${result.prize_name} riassegnato a ${result.replacement_name}`;
       } else {
-        setAdminStatus(`Premio ${result.prize_name} rimesso tra quelli disponibili`);
+        message = `Premio ${result.prize_name} rimesso tra quelli disponibili`;
       }
+      if (result.participant_has_email === false || result.replacement_has_email === false) {
+        message += " · Attenzione: almeno un partecipante non ha un indirizzo email verificato";
+      }
+      setAdminStatus(message);
     } catch (error) {
       select.value = previousStatus;
       setAdminStatus(error.message);
