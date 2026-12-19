@@ -118,6 +118,28 @@ insert into public.event_settings (id)
 values (1)
 on conflict (id) do nothing;
 
+create or replace function public.escape_html(p_text text)
+returns text
+language sql
+immutable
+strict
+set search_path = ''
+as $$
+  select replace(
+    replace(
+      replace(
+        replace(
+          replace(coalesce(p_text, ''), '&', '&amp;'),
+          '<', '&lt;'
+        ),
+        '>', '&gt;'
+      ),
+      '"', '&quot;'
+    ),
+    '''', '&#39;'
+  );
+$$;
+
 create table if not exists public.admin_users (
   github_username text primary key,
   github_email text,
@@ -148,9 +170,13 @@ declare
   v_request_id bigint;
   v_subject text;
   v_message text;
+  v_html_message text;
   v_prize_description text;
   v_prize_quantity text;
   v_prize_image text;
+  v_prize_image_url text;
+  v_prize_table_html text;
+  v_prize_list_html text;
 begin
   select *
   into v_notification
@@ -209,6 +235,63 @@ begin
     else E'\nFoto: ' || v_notification.prize_image_path
   end;
 
+  v_prize_image_url := case
+    when nullif(v_notification.prize_image_path, '') is null
+      then null
+    when coalesce(v_supabase_url, '') <> ''
+      then rtrim(v_supabase_url, '/') || '/storage/v1/object/public/prize-images/' || v_notification.prize_image_path
+    else null
+  end;
+
+  v_prize_table_html := '';
+  if v_notification.prize_name is not null then
+    v_prize_table_html :=
+      '<table role="presentation" width="100%" cellpadding="12" cellspacing="0" style="border-collapse:collapse;background:#f7faf8;border:1px solid #d8e4df;border-radius:8px;margin:16px 0">' ||
+      '<tr>' ||
+      '<td width="140" align="center" valign="middle">' ||
+      case
+        when v_prize_image_url is not null
+          then '<img src="' || public.escape_html(v_prize_image_url) || '" width="120" height="120" alt="" style="display:block;width:120px;height:120px;object-fit:cover;border-radius:8px">'
+        else '<span style="display:block;width:120px;height:120px;line-height:120px;background:#eef3f0;color:#64746b;text-align:center;border-radius:8px">Nessuna foto</span>'
+      end ||
+      '</td>' ||
+      '<td valign="middle">' ||
+      '<strong style="font-size:16px">' || public.escape_html(v_notification.prize_name) || '</strong>' ||
+      case
+        when nullif(v_notification.prize_description, '') is not null
+          then '<br><span>' || public.escape_html(v_notification.prize_description) || '</span>'
+        else ''
+      end ||
+      '<br><span><strong>Quantità assegnata:</strong> ' ||
+      case
+        when v_notification.event_type in ('registration_confirmed', 'prize_added', 'prize_modified', 'prize_removed')
+          then coalesce(v_notification.prize_quantity::text, '1')
+        else '1'
+      end ||
+      '</span></td></tr></table>';
+  end if;
+
+  select coalesce(string_agg(
+    '<tr>' ||
+    '<td width="140" align="center" valign="middle">' ||
+    case
+      when prize.image_path is not null and coalesce(v_supabase_url, '') <> ''
+        then '<img src="' || public.escape_html(rtrim(v_supabase_url, '/') || '/storage/v1/object/public/prize-images/' || prize.image_path) || '" width="120" height="120" alt="" style="display:block;width:120px;height:120px;object-fit:cover;border-radius:8px">'
+      else '<span style="display:block;width:120px;height:120px;line-height:120px;background:#eef3f0;color:#64746b;text-align:center;border-radius:8px">Nessuna foto</span>'
+    end ||
+    '</td>' ||
+    '<td valign="middle"><strong>' || public.escape_html(prize.name) || '</strong></td>' ||
+    '<td valign="middle">' ||
+    case when prize.description is not null then public.escape_html(prize.description) else '—' end ||
+    '</td>' ||
+    '<td valign="middle" align="center">' || prize.initial_stock::text || '</td></tr>',
+    ''
+    order by prize.name
+  ), '')
+  into v_prize_list_html
+  from public.prizes as prize
+  where prize.initial_stock > 0;
+
   case v_notification.event_type
     when 'prize_collected' then
       v_subject := 'Premio ritirato — Santa Cloud';
@@ -228,7 +311,7 @@ begin
         v_message := 'Ciao ' || v_notification.participant_name || E'\n\nIl sorteggio è concluso. Per il momento non hai vinto un premio.\n\nAttendi qualche minuto: se un premio non viene ritirato o qualcuno vi rinuncia, potresti essere ripescato/a. In tal caso riceverai un’altra email con il premio assegnato.\n\nGrazie per aver partecipato a Santa Cloud.';
       else
         v_subject := 'Complimenti, hai vinto! — Santa Cloud';
-        v_message := 'Ciao ' || v_notification.participant_name || E'\n\nComplimenti! Hai vinto il seguente premio:\n\nNome: ' || v_notification.prize_name || v_prize_description || v_prize_quantity || v_prize_image || E'\n\nRitira il premio entro 5 minuti dalla ricezione di questa email. Trascorso il termine, perderai il diritto al premio.\n\nGrazie per aver partecipato a Santa Cloud.';
+        v_message := 'Ciao ' || v_notification.participant_name || E'\n\nComplimenti! Hai vinto il seguente premio:\n\nNome: ' || v_notification.prize_name || v_prize_description || E'\nQuantità assegnata: 1' || v_prize_image || E'\n\nRitira il premio entro 5 minuti dalla ricezione di questa email. Trascorso il termine, perderai il diritto al premio.\n\nGrazie per aver partecipato a Santa Cloud.';
       end if;
     when 'registration_confirmed' then
       v_subject := 'Iscrizione confermata — Santa Cloud';
@@ -271,6 +354,58 @@ begin
       raise exception 'Tipo di notifica non riconosciuto';
   end case;
 
+  v_html_message :=
+    '<!doctype html><html><body style="margin:0;padding:24px;background:#f2f5f3;font-family:Arial,sans-serif;color:#123c35">' ||
+    '<div style="max-width:640px;margin:0 auto;background:#ffffff;padding:24px;border-radius:12px">' ||
+    '<p>' || replace(public.escape_html(v_message), E'\n', '<br>') || '</p>';
+
+  if v_notification.event_type = 'registration_confirmed' then
+    v_html_message :=
+      '<!doctype html><html><body style="margin:0;padding:24px;background:#f2f5f3;font-family:Arial,sans-serif;color:#123c35">' ||
+      '<div style="max-width:640px;margin:0 auto;background:#ffffff;padding:24px;border-radius:12px">' ||
+      '<p>Ciao ' || public.escape_html(v_notification.participant_name) || ',</p>' ||
+      '<p>La tua iscrizione a Santa Cloud è stata confermata. Il nome assegnato alla tua iscrizione è <strong>' ||
+      public.escape_html(v_notification.participant_name) ||
+      '</strong>. Conservalo per identificare la tua partecipazione e il risultato del sorteggio.</p>' ||
+      '<h2 style="font-size:18px;margin-bottom:8px">Premi in palio</h2>' ||
+      case
+        when v_prize_list_html <> ''
+          then '<table role="presentation" width="100%" cellpadding="10" cellspacing="0" style="border-collapse:collapse;border:1px solid #d8e4df"><thead><tr style="background:#123c35;color:#f0d8a6"><th align="left">Foto</th><th align="left">Premio</th><th align="left">Descrizione</th><th align="left">Quantità</th></tr></thead><tbody>' || v_prize_list_html || '</tbody></table>'
+        else '<p>Al momento non ci sono premi in palio.</p>'
+      end ||
+      '</div></body></html>';
+  elsif v_notification.event_type = 'draw_result' and v_notification.prize_name is not null then
+    v_html_message :=
+      '<!doctype html><html><body style="margin:0;padding:24px;background:#f2f5f3;font-family:Arial,sans-serif;color:#123c35">' ||
+      '<div style="max-width:640px;margin:0 auto;background:#ffffff;padding:24px;border-radius:12px">' ||
+      '<p>Ciao ' || public.escape_html(v_notification.participant_name) || ',</p>' ||
+      '<h1 style="color:#123c35;font-size:24px">Complimenti, hai vinto!</h1>' ||
+      v_prize_table_html ||
+      '<p><strong>Ritira il premio entro 5 minuti dalla ricezione di questa email.</strong><br>Trascorso il termine, perderai il diritto al premio.</p>' ||
+      '<p>Grazie per aver partecipato a Santa Cloud.</p>' ||
+      '</div></body></html>';
+  elsif v_notification.event_type in ('prize_added', 'prize_modified', 'prize_removed') then
+    v_html_message :=
+      '<!doctype html><html><body style="margin:0;padding:24px;background:#f2f5f3;font-family:Arial,sans-serif;color:#123c35">' ||
+      '<div style="max-width:640px;margin:0 auto;background:#ffffff;padding:24px;border-radius:12px">' ||
+      '<p>Ciao ' || public.escape_html(v_notification.participant_name) || ',</p>' ||
+      case
+        when v_notification.event_type = 'prize_added' then '<p>È stato aggiunto un nuovo premio.</p>'
+        when v_notification.event_type = 'prize_modified' then '<p>Un premio è stato modificato. Ecco i nuovi dettagli.</p>'
+        else '<p>È stato rimosso il seguente premio.</p>'
+      end ||
+      v_prize_table_html ||
+      '<h2 style="font-size:18px;margin-bottom:8px">Lista aggiornata dei premi</h2>' ||
+      case
+        when v_prize_list_html <> ''
+          then '<table role="presentation" width="100%" cellpadding="10" cellspacing="0" style="border-collapse:collapse;border:1px solid #d8e4df"><thead><tr style="background:#123c35;color:#f0d8a6"><th align="left">Foto</th><th align="left">Premio</th><th align="left">Descrizione</th><th align="left">Quantità</th></tr></thead><tbody>' || v_prize_list_html || '</tbody></table>'
+        else '<p>Al momento non ci sono altri premi in palio.</p>'
+      end ||
+      '</div></body></html>';
+  else
+    v_html_message := v_html_message || '</div></body></html>';
+  end if;
+
   begin
     v_request_id := net.http_post(
       url := 'https://api.resend.com/emails',
@@ -278,7 +413,8 @@ begin
         'from', v_from,
         'to', jsonb_build_array(v_notification.recipient_email),
         'subject', v_subject,
-        'text', v_message
+        'text', v_message,
+        'html', v_html_message
       ),
       headers := jsonb_build_object(
         'Authorization', 'Bearer ' || v_api_key,
