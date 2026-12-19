@@ -349,14 +349,13 @@
       const prizes = await callRpc("prize_list");
       prizeList.innerHTML = prizes.length
         ? prizes.map((prize) => {
-          const breakdown = prize.available_quantity != null && prize.pending_quantity != null
-            ? `<small>Da assegnare: ${escapeHtml(prize.available_quantity)} · Assegnati, da ritirare: ${escapeHtml(prize.pending_quantity)}</small>`
-            : "";
-          return `<li><span>${escapeHtml(prize.name)}${breakdown}</span><strong>× ${escapeHtml(prize.quantity)}</strong></li>`;
+          const available = prize.available_quantity == null ? "—" : escapeHtml(prize.available_quantity);
+          const pending = prize.pending_quantity == null ? "—" : escapeHtml(prize.pending_quantity);
+          return `<tr><th scope="row">${escapeHtml(prize.name)}</th><td>${available}</td><td>${pending}</td><td>${escapeHtml(prize.quantity)}</td></tr>`;
         }).join("")
-        : "<li>Nessun premio da assegnare o ritirare</li>";
+        : '<tr><td colspan="4">Nessun premio da assegnare o ritirare</td></tr>';
     } catch (error) {
-      prizeList.innerHTML = `<li>Elenco premi non disponibile: ${escapeHtml(error.message)}</li>`;
+      prizeList.innerHTML = `<tr><td colspan="4">Elenco premi non disponibile: ${escapeHtml(error.message)}</td></tr>`;
       console.error("Could not load prize list:", error);
     }
   }

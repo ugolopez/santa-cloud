@@ -7,10 +7,10 @@
     <meta name="description" content="Registrati al workshop di Santa Cloud e scopri il tuo premio">
     <title>Santa Cloud — La lotteria dei premi</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-    <link rel="stylesheet" href="./styles.css?v=9">
+    <link rel="stylesheet" href="./styles.css?v=10">
     <script src="./config.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1" defer></script>
-    <script src="./app.js?v=21" defer></script>
+    <script src="./app.js?v=22" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -96,9 +96,20 @@
           <p id="status-message" class="status-message">Connessione al laboratorio…</p>
           <div class="prize-list-section">
             <h3 id="prize-list-title">Premi in palio</h3>
-            <ul id="prize-list" class="prize-list">
-              <li>Caricamento…</li>
-            </ul>
+            <table class="prize-list" aria-labelledby="prize-list-title">
+              <thead>
+                <tr>
+                  <th scope="col">Premio</th>
+                  <th scope="col">Da assegnare</th>
+                  <th scope="col">Da ritirare</th>
+                  <th scope="col">Totale</th>
+                </tr>
+              </thead>
+              <tbody id="prize-list">
+                <tr><td colspan="4">Caricamento…</td></tr>
+              </tbody>
+            </table>
+            <p class="prize-list-note">Da ritirare: premio già assegnato al vincitore.</p>
           </div>
           <div class="card-footer">
             <span>🎁</span>
