@@ -89,7 +89,7 @@ alter table public.participant_notification_outbox
   drop constraint if exists participant_notification_outbox_event_type_check;
 alter table public.participant_notification_outbox
   add constraint participant_notification_outbox_event_type_check
-  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed', 'draw_result', 'prize_assignment_corrected', 'prize_collected', 'prize_forfeited', 'prize_collection_corrected', 'prize_added', 'prize_modified', 'prize_removed'));
+  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed', 'workshop_reset', 'draw_result', 'prize_assignment_corrected', 'prize_collected', 'prize_forfeited', 'prize_collection_corrected', 'prize_added', 'prize_modified', 'prize_removed'));
 
 create table if not exists public.participant_email_request_limits (
   normalized_email text primary key,
@@ -346,6 +346,9 @@ begin
     when 'participant_removed' then
       v_subject := 'Aggiornamento iscrizione — Santa Cloud';
       v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLa tua iscrizione è stata rimossa dall’amministratore.\n\nPer informazioni, scrivi a cloud@santa.ugolopez.it.\n\nGrazie per aver partecipato a Santa Cloud.';
+    when 'workshop_reset' then
+      v_subject := 'La lotteria è terminata — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLa lotteria è terminata e l’evento è stato resettato.\n\nGrazie per aver partecipato a Santa Cloud.';
     when 'prize_added' then
       v_subject := 'Nuovo premio aggiunto — Santa Cloud';
       v_message := 'Ciao ' || v_notification.participant_name || E'\n\nÈ stato aggiunto un nuovo premio:\n\nNome: ' || v_notification.prize_name || v_prize_description || v_prize_quantity || v_prize_image;
@@ -628,6 +631,10 @@ security definer
 set search_path = ''
 as $$
 begin
+  if coalesce(pg_catalog.current_setting('app.resetting_workshop', true), 'false') = 'true' then
+    return old;
+  end if;
+
   insert into public.participant_notification_outbox (
     event_type,
     recipient_email,
@@ -1799,6 +1806,108 @@ $$;
 drop function if exists public.reset_workshop();
 drop function if exists public.reset_workshop(boolean);
 
+create or replace function public.resend_participant_notification(
+  p_participant_id uuid,
+  p_event_type text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_participant public.participants%rowtype;
+  v_email text;
+  v_prize_name text;
+  v_prize_description text;
+  v_prize_quantity integer;
+  v_prize_image_path text;
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Accesso amministratore richiesto';
+  end if;
+  if p_participant_id is null or p_event_type not in ('registration_confirmed', 'draw_result') then
+    raise exception 'Tipo di notifica non valido';
+  end if;
+
+  select *
+  into v_participant
+  from public.participants
+  where id = p_participant_id;
+  if not found then
+    raise exception 'Partecipante non trovato';
+  end if;
+
+  select contact.normalized_email
+  into v_email
+  from public.participant_contacts as contact
+  where contact.participant_id = p_participant_id;
+  if v_email is null then
+    raise exception 'Il partecipante non ha un indirizzo email verificato';
+  end if;
+
+  if p_event_type = 'registration_confirmed' then
+    insert into public.participant_notification_outbox (
+      event_type,
+      recipient_email,
+      participant_name,
+      prize_list
+    )
+    values (
+      'registration_confirmed',
+      v_email,
+      v_participant.display_name,
+      (
+        select string_agg(
+          '- ' || prize.name ||
+          case when prize.description is not null then ' — ' || prize.description else '' end ||
+          ' — Quantità: ' || prize.initial_stock::text,
+          E'\n'
+          order by prize.name
+        )
+        from public.prizes as prize
+        where prize.initial_stock > 0
+      )
+    );
+  else
+    if v_participant.prize_id is null then
+      raise exception 'Il partecipante non ha vinto alcun premio';
+    end if;
+
+    select prize.name, prize.description, prize.initial_stock, prize.image_path
+    into v_prize_name, v_prize_description, v_prize_quantity, v_prize_image_path
+    from public.prizes as prize
+    where prize.id = v_participant.prize_id;
+
+    perform public.cancel_pending_result_notifications(v_email);
+    insert into public.participant_notification_outbox (
+      event_type,
+      recipient_email,
+      participant_name,
+      prize_name,
+      prize_description,
+      prize_quantity,
+      prize_image_path
+    )
+    values (
+      'draw_result',
+      v_email,
+      v_participant.display_name,
+      v_prize_name,
+      v_prize_description,
+      v_prize_quantity,
+      v_prize_image_path
+    );
+  end if;
+
+  return jsonb_build_object(
+    'resent', true,
+    'event_type', p_event_type,
+    'participant_id', p_participant_id
+  );
+end;
+$$;
+
 create or replace function public.remove_participant(p_participant_id uuid)
 returns jsonb
 language plpgsql
@@ -1868,6 +1977,18 @@ begin
     raise exception 'Il reset è disponibile solo dopo il sorteggio';
   end if;
 
+  perform pg_catalog.set_config('app.resetting_workshop', 'true', true);
+
+  insert into public.participant_notification_outbox (
+    event_type,
+    recipient_email,
+    participant_name
+  )
+  select 'workshop_reset', contact.normalized_email, attendee.display_name
+  from public.participants as attendee
+  join public.participant_contacts as contact
+    on contact.participant_id = attendee.id;
+
   delete from public.participants
   where id is not null;
 
@@ -1922,6 +2043,7 @@ revoke all on function public.delete_prize(bigint) from public, anon, authentica
 revoke all on function public.admin_status() from public, anon, authenticated;
 revoke all on function public.admin_results() from public, anon, authenticated;
 revoke all on function public.run_draw() from public, anon, authenticated;
+revoke all on function public.resend_participant_notification(uuid, text) from public, anon, authenticated;
 revoke all on function public.remove_participant(uuid) from public, anon, authenticated;
 revoke all on function public.reset_workshop(boolean) from public, anon, authenticated;
 revoke all on function public.set_registration_state(boolean, boolean) from public, anon, authenticated;
@@ -1940,6 +2062,7 @@ grant execute on function public.save_prize(bigint, text, text, integer, text) t
 grant execute on function public.delete_prize(bigint) to authenticated;
 grant execute on function public.admin_results() to authenticated;
 grant execute on function public.run_draw() to authenticated;
+grant execute on function public.resend_participant_notification(uuid, text) to authenticated;
 grant execute on function public.remove_participant(uuid) to authenticated;
 grant execute on function public.reset_workshop(boolean) to authenticated;
 grant execute on function public.set_registration_state(boolean, boolean) to authenticated;
