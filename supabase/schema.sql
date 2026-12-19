@@ -400,6 +400,33 @@ begin
       '<p><strong>Ritira il premio entro 5 minuti dalla ricezione di questa email.</strong><br>Trascorso il termine, perderai il diritto al premio.</p>' ||
       '<p>Grazie per aver partecipato a Santa Cloud.</p>' ||
       '</div></body></html>';
+  elsif v_notification.event_type in (
+    'prize_collected',
+    'prize_forfeited',
+    'prize_collection_corrected',
+    'prize_assignment_corrected'
+  ) then
+    v_html_message :=
+      '<!doctype html><html><body style="margin:0;padding:24px;background:#f2f5f3;font-family:Arial,sans-serif;color:#123c35">' ||
+      '<div style="max-width:640px;margin:0 auto;background:#ffffff;padding:24px;border-radius:12px">' ||
+      '<p>Ciao ' || public.escape_html(v_notification.participant_name) || ',</p>' ||
+      case
+        when v_notification.event_type = 'prize_collected' then '<h1 style="color:#123c35;font-size:24px">Ritiro registrato</h1>'
+        when v_notification.event_type = 'prize_forfeited' then '<h1 style="color:#123c35;font-size:24px">Aggiornamento sul premio</h1>'
+        when v_notification.event_type = 'prize_collection_corrected' then '<h1 style="color:#123c35;font-size:24px">Ritiro corretto</h1>'
+        else '<h1 style="color:#123c35;font-size:24px">Assegnazione corretta</h1>'
+      end ||
+      v_prize_table_html ||
+      '<p>' || replace(public.escape_html(
+        case
+          when v_notification.event_type = 'prize_collected' then 'Il ritiro del premio è stato registrato.'
+          when v_notification.event_type = 'prize_forfeited' then 'Il premio risulta non ritirato oppure rinunciato.'
+          when v_notification.event_type = 'prize_collection_corrected' then 'La registrazione del ritiro è stata corretta.'
+          else 'L’assegnazione è stata corretta.'
+        end
+      ), E'\n', '<br>') || '</p>' ||
+      '<p>Grazie per aver partecipato a Santa Cloud.</p>' ||
+      '</div></body></html>';
   elsif v_notification.event_type in ('prize_added', 'prize_modified', 'prize_removed') then
     v_html_message :=
       '<!doctype html><html><body style="margin:0;padding:24px;background:#f2f5f3;font-family:Arial,sans-serif;color:#123c35">' ||
@@ -1319,8 +1346,24 @@ begin
 
     if v_participant_email is not null then
       perform public.cancel_pending_result_notifications(v_participant_email);
-      insert into public.participant_notification_outbox (event_type, recipient_email, participant_name, prize_name)
-      values ('prize_collection_corrected', v_participant_email, v_participant.display_name, v_prize_name);
+      insert into public.participant_notification_outbox (
+        event_type,
+        recipient_email,
+        participant_name,
+        prize_name,
+        prize_description,
+        prize_quantity,
+        prize_image_path
+      )
+      values (
+        'prize_collection_corrected',
+        v_participant_email,
+        v_participant.display_name,
+        v_prize_name,
+        v_prize_description,
+        v_prize_quantity,
+        v_prize_image_path
+      );
     end if;
     return jsonb_build_object('status', 'pending', 'participant_has_email', v_participant_email is not null);
   end if;
@@ -1337,8 +1380,24 @@ begin
 
     if v_participant_email is not null then
       perform public.cancel_pending_result_notifications(v_participant_email);
-      insert into public.participant_notification_outbox (event_type, recipient_email, participant_name, prize_name)
-      values ('prize_collected', v_participant_email, v_participant.display_name, v_prize_name);
+      insert into public.participant_notification_outbox (
+        event_type,
+        recipient_email,
+        participant_name,
+        prize_name,
+        prize_description,
+        prize_quantity,
+        prize_image_path
+      )
+      values (
+        'prize_collected',
+        v_participant_email,
+        v_participant.display_name,
+        v_prize_name,
+        v_prize_description,
+        v_prize_quantity,
+        v_prize_image_path
+      );
     end if;
 
     return jsonb_build_object('status', 'collected', 'participant_has_email', v_participant_email is not null);
@@ -1346,8 +1405,24 @@ begin
 
   if v_participant_email is not null then
     perform public.cancel_pending_result_notifications(v_participant_email);
-    insert into public.participant_notification_outbox (event_type, recipient_email, participant_name, prize_name)
-    values ('prize_forfeited', v_participant_email, v_participant.display_name, v_prize_name);
+    insert into public.participant_notification_outbox (
+      event_type,
+      recipient_email,
+      participant_name,
+      prize_name,
+      prize_description,
+      prize_quantity,
+      prize_image_path
+    )
+    values (
+      'prize_forfeited',
+      v_participant_email,
+      v_participant.display_name,
+      v_prize_name,
+      v_prize_description,
+      v_prize_quantity,
+      v_prize_image_path
+    );
   end if;
 
   update public.participants
@@ -1518,8 +1593,24 @@ begin
 
     if v_replacement_email is not null then
       perform public.cancel_pending_result_notifications(v_replacement_email);
-      insert into public.participant_notification_outbox (event_type, recipient_email, participant_name, prize_name)
-      values ('prize_assignment_corrected', v_replacement_email, v_replacement.display_name, v_prize_name);
+      insert into public.participant_notification_outbox (
+        event_type,
+        recipient_email,
+        participant_name,
+        prize_name,
+        prize_description,
+        prize_quantity,
+        prize_image_path
+      )
+      values (
+        'prize_assignment_corrected',
+        v_replacement_email,
+        v_replacement.display_name,
+        v_prize_name,
+        v_prize_description,
+        v_prize_quantity,
+        v_prize_image_path
+      );
     end if;
   else
     update public.prizes
