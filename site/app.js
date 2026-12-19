@@ -836,13 +836,38 @@
               <button type="button" class="undo-forfeiture-button" data-participant-id="${escapeAttribute(row.participant_id)}"
                 data-resolution="${escapeAttribute(row.forfeiture_resolution)}" data-replacement-name="${escapeAttribute(row.forfeiture_replacement_name)}">Correggi rinuncia</button>`;
           }
-          return `<tr><td>${escapeHtml(row.display_name)}</td><td>${escapeHtml(result)}</td><td>${claimStatus}</td></tr>`;
+          return `<tr>
+            <td>${escapeHtml(row.display_name)}</td>
+            <td>${escapeHtml(result)}</td>
+            <td>${claimStatus}</td>
+            <td><button type="button" class="remove-participant-button reset-button" data-remove-participant="${escapeAttribute(row.participant_id)}" data-participant-name="${escapeAttribute(row.display_name)}">Rimuovi</button></td>
+          </tr>`;
         }).join("")
-        : '<tr><td colspan="3">Nessun partecipante iscritto</td></tr>';
+        : '<tr><td colspan="4">Nessun partecipante iscritto</td></tr>';
     } catch (error) {
       setAdminStatus(error.message);
     }
   }
+
+  adminResultRows.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-remove-participant]");
+    if (!button) return;
+
+    const participantName = button.dataset.participantName || "questo partecipante";
+    if (!confirm(`Rimuovere ${participantName} dall'elenco? Riceverà una mail con l'indirizzo cloud@santa.ugolopez.it.`)) return;
+
+    button.disabled = true;
+    try {
+      await callRpc("remove_participant", {
+        p_participant_id: button.dataset.removeParticipant
+      });
+      await Promise.all([refreshAdmin(), refreshWorkshopStatus(), refreshPrizeList()]);
+      setAdminStatus(`${participantName} rimosso; email di notifica accodata`);
+    } catch (error) {
+      setAdminStatus(error.message);
+      button.disabled = false;
+    }
+  });
 
   function scheduleParticipantRefresh() {
     if (participantRefreshTimeout !== null) {
@@ -1333,7 +1358,14 @@
 
     resetButton.disabled = true;
     try {
-      const result = await callRpc("reset_workshop", { p_reset_prizes: resetPrizes });
+      let result;
+      try {
+        result = await callRpc("reset_workshop", { p_reset_prizes: resetPrizes });
+      } catch (error) {
+        const schemaNotUpdated = /Could not find the function|does not exist|PGRST202|schema cache/i.test(error.message);
+        if (!schemaNotUpdated || resetPrizes) throw error;
+        result = await callRpc("reset_workshop");
+      }
       let cleanupWarning = "";
       if (resetPrizes && Array.isArray(result.prize_images)) {
         for (const imagePath of result.prize_images) {
