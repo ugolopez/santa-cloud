@@ -35,6 +35,19 @@
   const adminResults = document.querySelector("#admin-results");
   const adminResultRows = document.querySelector("#admin-result-rows");
   const prizeList = document.querySelector("#prize-list");
+  const prizeEditor = document.querySelector("#prize-editor");
+  const prizeEditorLocked = document.querySelector("#prize-editor-locked");
+  const adminPrizeList = document.querySelector("#admin-prize-list");
+  const prizeForm = document.querySelector("#prize-form");
+  const prizeName = document.querySelector("#prize-name");
+  const prizeDescription = document.querySelector("#prize-description");
+  const prizeQuantity = document.querySelector("#prize-quantity");
+  const prizeImage = document.querySelector("#prize-image");
+  const prizeRemoveImage = document.querySelector("#prize-remove-image");
+  const prizeRemoveImageLabel = document.querySelector("#prize-remove-image-label");
+  const prizeFormMessage = document.querySelector("#prize-form-message");
+  const addPrizeButton = document.querySelector("#add-prize-button");
+  const prizeFormCancel = document.querySelector("#prize-form-cancel");
   const consolationMessage = "Peccato, non hai vinto. Ritenta, sarai più fortunato!";
   let adminState = null;
   let realtimeClient = null;
@@ -47,6 +60,9 @@
   let resendCountdownInterval = null;
   let registrationAllowed = true;
   let registrationSubmitting = false;
+  let adminPrizes = [];
+  let editingPrize = null;
+  let savingPrize = false;
   const pendingRegistrationStorageKey = "santa-cloud-pending-registration";
 
   const isConfigured =
@@ -351,12 +367,76 @@
         ? prizes.map((prize) => {
           const available = prize.available_quantity == null ? "—" : escapeHtml(prize.available_quantity);
           const pending = prize.pending_quantity == null ? "—" : escapeHtml(prize.pending_quantity);
-          return `<tr><th scope="row">${escapeHtml(prize.name)}</th><td>${available}</td><td>${pending}</td><td>${escapeHtml(prize.quantity)}</td></tr>`;
+          const image = prizeImageMarkup(prize.image_path);
+          const description = prize.description ? `<span class="prize-description">${escapeHtml(prize.description)}</span>` : "";
+          return `<tr><th scope="row">${image}<span>${escapeHtml(prize.name)}</span>${description}</th><td>${available}</td><td>${pending}</td><td>${escapeHtml(prize.quantity)}</td></tr>`;
         }).join("")
         : '<tr><td colspan="4">Nessun premio da assegnare o ritirare</td></tr>';
     } catch (error) {
       prizeList.innerHTML = `<tr><td colspan="4">Elenco premi non disponibile: ${escapeHtml(error.message)}</td></tr>`;
       console.error("Could not load prize list:", error);
+    }
+  }
+
+  function prizeImageMarkup(path) {
+    if (!path) return "";
+    if (!/^images\/[0-9a-f-]{36}\.(jpg|png|webp)$/.test(path)) {
+      console.error("Invalid prize image path:", path);
+      return "";
+    }
+    const url = `${config.supabaseUrl.replace(/\/$/, "")}/storage/v1/object/public/prize-images/${path}`;
+    return `<img class="prize-image" src="${escapeAttribute(url)}" alt="" loading="lazy">`;
+  }
+
+  async function refreshAdminPrizes() {
+    adminPrizes = await callRpc("admin_prizes");
+    const canEdit = !adminState.registrations_open && !adminState.draw_completed && Number(adminState.participants_count) === 0;
+    adminPrizeList.innerHTML = adminPrizes.length
+      ? adminPrizes.map((prize) => `<li>${prizeImageMarkup(prize.image_path)}<span><strong>${escapeHtml(prize.name)}</strong> × ${escapeHtml(prize.quantity)}${prize.description ? `<span class="admin-prize-description">${escapeHtml(prize.description)}</span>` : ""}</span>${canEdit ? `<button type="button" data-edit-prize="${escapeAttribute(prize.id)}">Modifica</button><button type="button" data-delete-prize="${escapeAttribute(prize.id)}">Elimina</button>` : ""}</li>`).join("")
+      : "<li>Nessun premio aggiunto.</li>";
+  }
+
+  function openPrizeForm(prize = null) {
+    editingPrize = prize;
+    prizeForm.reset();
+    prizeName.value = prize?.name || "";
+    prizeDescription.value = prize?.description || "";
+    prizeQuantity.value = prize?.quantity ?? 1;
+    prizeRemoveImageLabel.hidden = !prize?.image_path;
+    prizeFormMessage.textContent = "";
+    prizeForm.hidden = false;
+    addPrizeButton.hidden = true;
+    prizeName.focus();
+  }
+
+  async function storageRequest(path, options) {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
+    try {
+      const response = await fetch(`${config.supabaseUrl.replace(/\/$/, "")}/storage/v1/object/prize-images${path}`, {
+        ...options,
+        headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${getAccessToken()}`, ...options.headers },
+        signal: controller.signal
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || result.error || "Operazione sulla foto non riuscita");
+      return result;
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error("Il servizio foto non ha risposto entro 30 secondi");
+      throw error;
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
+  }
+
+  async function deletePrizeImage(path) {
+    const deleted = await storageRequest("", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prefixes: [path] })
+    });
+    if (!Array.isArray(deleted) || !deleted.some((item) => item.name === path)) {
+      throw new Error("Non è stato possibile rimuovere la vecchia foto");
     }
   }
 
@@ -556,6 +636,14 @@
       adminMessage.hidden = true;
       participantArea.hidden = true;
       adminPanel.hidden = false;
+      const canEditPrizes = !status.registrations_open && !status.draw_completed && Number(status.participants_count) === 0;
+      prizeEditor.hidden = !canEditPrizes;
+      prizeEditorLocked.hidden = canEditPrizes;
+      if (!canEditPrizes) {
+        prizeEditorLocked.textContent = status.draw_completed || Number(status.participants_count) > 0
+          ? "I premi non sono modificabili con partecipanti o dopo il sorteggio. Per un nuovo evento, usa il reset."
+          : "Per modificare i premi, chiudi le iscrizioni.";
+      }
       registrationToggleButton.hidden = status.draw_completed;
       resetButton.hidden = !status.draw_completed;
       refreshAdminButton.disabled = status.draw_completed;
@@ -566,7 +654,7 @@
       drawButton.textContent = status.draw_completed
         ? "Sorteggio già completato"
         : "Effettua il sorteggio";
-      await Promise.all([refreshWorkshopStatus(), refreshAdminResults()]);
+      await Promise.all([refreshWorkshopStatus(), refreshAdminResults(), refreshAdminPrizes()]);
     } catch (error) {
       adminPanel.hidden = true;
       adminLoginButton.hidden = false;
@@ -758,6 +846,120 @@
     }
   });
 
+  addPrizeButton.addEventListener("click", () => openPrizeForm());
+  prizeFormCancel.addEventListener("click", () => {
+    prizeForm.hidden = true;
+    addPrizeButton.hidden = false;
+    prizeFormMessage.textContent = "";
+  });
+
+  adminPrizeList.addEventListener("click", async (event) => {
+    if (savingPrize) return;
+    const edit = event.target.closest("[data-edit-prize]");
+    const remove = event.target.closest("[data-delete-prize]");
+    const id = edit?.dataset.editPrize || remove?.dataset.deletePrize;
+    const prize = adminPrizes.find((item) => String(item.id) === id);
+    if (!prize) return;
+    if (edit) {
+      openPrizeForm(prize);
+      return;
+    }
+    if (!confirm(`Eliminare il premio "${prize.name}"?`)) return;
+    savingPrize = true;
+    remove.disabled = true;
+    try {
+      await callRpc("delete_prize", { p_id: prize.id });
+      if (String(editingPrize?.id) === String(prize.id)) {
+        editingPrize = null;
+        prizeForm.hidden = true;
+        addPrizeButton.hidden = false;
+      }
+      if (prize.image_path) {
+        try {
+          await deletePrizeImage(prize.image_path);
+        } catch (error) {
+          setAdminStatus(`Premio eliminato, ma la foto non è stata rimossa: ${error.message}`);
+        }
+      }
+      await Promise.all([refreshAdminPrizes(), refreshPrizeList(), refreshWorkshopStatus()]);
+    } catch (error) {
+      setAdminStatus(error.message);
+    } finally {
+      savingPrize = false;
+      remove.disabled = false;
+    }
+  });
+
+  prizeForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (savingPrize) return;
+    const file = prizeImage.files[0];
+    const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+    if (file && (!extensions[file.type] || file.size > 2 * 1024 * 1024 || file.size === 0)) {
+      prizeFormMessage.textContent = "Scegli una foto JPEG, PNG o WebP non vuota, di massimo 2 MB.";
+      return;
+    }
+    if (file && prizeRemoveImage.checked) {
+      prizeFormMessage.textContent = "Scegli se sostituire la foto oppure rimuoverla.";
+      return;
+    }
+    savingPrize = true;
+    for (const button of prizeForm.querySelectorAll("button")) button.disabled = true;
+    prizeFormMessage.textContent = "Salvataggio in corso…";
+    let uploadedPath = null;
+    let saved = false;
+    try {
+      if (file) {
+        uploadedPath = `images/${crypto.randomUUID()}.${extensions[file.type]}`;
+        await storageRequest(`/${uploadedPath}`, {
+          method: "POST",
+          headers: { "Content-Type": file.type, "x-upsert": "false" },
+          body: file
+        });
+      }
+      const oldPath = editingPrize?.image_path || null;
+      const imagePath = uploadedPath || (prizeRemoveImage.checked ? null : oldPath);
+      await callRpc("save_prize", {
+        p_id: editingPrize?.id ?? null,
+        p_name: prizeName.value,
+        p_description: prizeDescription.value,
+        p_quantity: Number(prizeQuantity.value),
+        p_image_path: imagePath
+      });
+      saved = true;
+      let cleanupWarning = "";
+      if (oldPath && oldPath !== imagePath) {
+        try {
+          await deletePrizeImage(oldPath);
+        } catch (error) {
+          cleanupWarning = ` Foto precedente non rimossa: ${error.message}`;
+        }
+      }
+      await Promise.all([refreshAdminPrizes(), refreshPrizeList(), refreshWorkshopStatus()]);
+      if (event.submitter?.value === "add") {
+        openPrizeForm();
+        prizeFormMessage.textContent = `Premio salvato.${cleanupWarning}`;
+      } else {
+        prizeForm.hidden = true;
+        addPrizeButton.hidden = false;
+        setAdminStatus(`Premio salvato.${cleanupWarning}`);
+      }
+    } catch (error) {
+      let message = error.message;
+      if (uploadedPath && !saved) {
+        try {
+          await deletePrizeImage(uploadedPath);
+        } catch (cleanupError) {
+          message += ` Foto caricata non rimossa: ${cleanupError.message}`;
+        }
+      }
+      prizeFormMessage.textContent = saved ? `Premio salvato, ma aggiornamento non riuscito: ${message}` : message;
+    } finally {
+      savingPrize = false;
+      for (const button of prizeForm.querySelectorAll("button")) button.disabled = false;
+    }
+  });
+
   adminResultRows.addEventListener("change", async (event) => {
     const select = event.target;
     if (!(select instanceof HTMLSelectElement) || !select.matches(".prize-claim-select")) return;
@@ -845,16 +1047,24 @@
   registrationToggleButton.addEventListener("click", async () => {
     if (!adminState || adminState.draw_completed) return;
     const openRegistrations = !adminState.registrations_open;
+    if (openRegistrations && !prizeForm.hidden) {
+      setAdminStatus("Salva o chiudi il modulo del premio prima di aprire le iscrizioni");
+      return;
+    }
     let clearParticipants = false;
 
     if (openRegistrations) {
-      clearParticipants = confirm(
-        "Vuoi cancellare i partecipanti già iscritti? Premi OK per cancellarli oppure Annulla per mantenerli"
-      );
-      const choice = clearParticipants
-        ? "riaprire le iscrizioni e cancellare tutti i partecipanti esistenti"
-        : "riaprire le iscrizioni mantenendo i partecipanti esistenti";
-      if (!confirm(`Confermi di ${choice}?`)) return;
+      if (Number(adminState.participants_count) > 0) {
+        clearParticipants = confirm(
+          "Vuoi cancellare i partecipanti già iscritti? Premi OK per cancellarli oppure Annulla per mantenerli"
+        );
+        const choice = clearParticipants
+          ? "riaprire le iscrizioni e cancellare tutti i partecipanti esistenti"
+          : "riaprire le iscrizioni mantenendo i partecipanti esistenti";
+        if (!confirm(`Confermi di ${choice}?`)) return;
+      } else if (!confirm("Aprire le iscrizioni ora?")) {
+        return;
+      }
     } else if (!confirm("Chiudere le iscrizioni ora?")) {
       return;
     }
@@ -917,7 +1127,7 @@
 
   resetButton.addEventListener("click", async () => {
     if (!adminState?.draw_completed) return;
-    if (!confirm("Il reset cancellerà partecipanti e assegnazioni, ripristinerà i premi e riaprirà le iscrizioni, continuare?")) return;
+    if (!confirm("Il reset cancellerà partecipanti e assegnazioni, ripristinerà i premi e lascerà le iscrizioni chiuse, continuare?")) return;
 
     resetButton.disabled = true;
     try {

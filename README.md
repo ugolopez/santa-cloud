@@ -5,7 +5,7 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i premi 
 ## Avvio rapido
 
 1. Crea un progetto gratuito su [Supabase](https://supabase.com/).
-2. In **SQL Editor**, esegui [`supabase/schema.sql`](supabase/schema.sql). L'inventario iniziale contiene Zaino, Felpa, Polo e T-shirt (1 ciascuno) e Penna (2). Per un database già esistente, esegui la migrazione [`supabase/admin-draw-migration.sql`](supabase/admin-draw-migration.sql) se non l'hai già fatto, poi riesegui `schema.sql` per applicare le impostazioni Realtime, il flusso OTP e le notifiche.
+2. In **SQL Editor**, esegui [`supabase/schema.sql`](supabase/schema.sql). I progetti nuovi partono senza premi e con le iscrizioni chiuse; i premi già presenti nei database esistenti vengono conservati. Lo schema configura anche il bucket pubblico `prize-images` di Supabase Storage per le foto. Per un database già esistente, esegui la migrazione [`supabase/admin-draw-migration.sql`](supabase/admin-draw-migration.sql) se non l'hai già fatto, poi riesegui `schema.sql` per applicare le impostazioni Realtime, il flusso OTP e le notifiche.
    Associa l'email dell'account GitHub dell'amministratore nel database (non inserirla nel repository):
 
    ```sql
@@ -50,7 +50,7 @@ Un outbox privato registra gli invii email. I trigger inviano una conferma via R
 
 Un ritiro registrato per errore può essere riportato in attesa: viene inviata una rettifica al partecipante. Per correggere una rinuncia, l'amministratore usa **Correggi rinuncia** e conferma l'operazione: il premio torna al vincitore originario e, se era stato riassegnato, viene tolto al nuovo vincitore, che riceve una rettifica. Il vincitore originario riceve una nuova notifica. Se il nuovo vincitore ha già ritirato o rinunciato, occorre correggere prima il suo stato. Per le rinunce registrate prima di questa funzione non è nota automaticamente la destinazione: l'amministratore deve scegliere se il premio era tornato disponibile o a chi era stato riassegnato, verificando la scelta prima di confermare. Le notifiche di risultato e ritiro superate e non ancora inviate vengono annullate; quelle già inoltrate al servizio email non sono revocabili. Gli invii restano soggetti alla disponibilità dell'indirizzo verificato e del servizio email.
 
-L'amministratore è l'account GitHub configurato in `admin_users`, con username e email GitHub corrispondenti. L'amministratore visualizza il numero di iscritti e può aprire o chiudere le iscrizioni indipendentemente dal sorteggio. Quando le riapre, può scegliere se mantenere o cancellare i partecipanti già registrati. Dopo il sorteggio può resettare l'evento: il reset cancella partecipanti e assegnazioni, ripristina le quantità iniziali dei premi e riapre le iscrizioni. Il sorteggio viene avviato dall'amministratore; se le iscrizioni sono ancora aperte, il sito chiede prima di chiuderle. La funzione `run_draw` usa un lock transazionale per assegnare casualmente i premi disponibili. Se i partecipanti sono più dei premi, vengono scelti casualmente i vincitori e agli altri viene mostrato un messaggio di consolazione. Se sono meno dei premi, viene mostrato un avviso prima di procedere.
+L'amministratore è l'account GitHub configurato in `admin_users`, con username e email GitHub corrispondenti. L'amministratore visualizza il numero di iscritti e può aprire o chiudere le iscrizioni indipendentemente dal sorteggio. Quando le riapre, può scegliere se mantenere o cancellare i partecipanti già registrati. Dopo il sorteggio può resettare l'evento: il reset cancella partecipanti e assegnazioni, ripristina le quantità iniziali dei premi e lascia le iscrizioni chiuse per permettere di modificare i premi. Il sorteggio viene avviato dall'amministratore; se le iscrizioni sono ancora aperte, il sito chiede prima di chiuderle. La funzione `run_draw` usa un lock transazionale per assegnare casualmente i premi disponibili. Se i partecipanti sono più dei premi, vengono scelti casualmente i vincitori e agli altri viene mostrato un messaggio di consolazione. Se sono meno dei premi, viene mostrato un avviso prima di procedere.
 
 Il sito mostra a tutti l'elenco dei premi e il numero di partecipanti; dopo il sorteggio, il totale e l'elenco dei premi non ancora ritirati comprendono quelli non assegnati e quelli assegnati in attesa di ritiro, distinguendoli per tipo. Un premio in attesa resta riservato al suo vincitore e non può essere assegnato a un altro partecipante fino alla rinuncia. Un broadcast Supabase Realtime senza dati personali aggiorna i dati pubblici e la lista admin senza polling. L'area d'iscrizione non viene mostrata all'amministratore autenticato. Solo l'amministratore autenticato vede la tabella dei partecipanti, il premio assegnato a ciascuno e i controlli per registrare il ritiro o la rinuncia; resta disponibile anche l'aggiornamento manuale. Ogni partecipante può digitare di nuovo il proprio nome per vedere il proprio risultato.
 
@@ -58,12 +58,4 @@ Il frontend non richiede una build né pacchetti da installare; usa HTML, CSS e 
 
 ## Gestire l'inventario
 
-Per vedere o modificare le quantità, usa il SQL Editor di Supabase. Ad esempio:
-
-```sql
-update public.prizes
-set initial_stock = 1, remaining_stock = 1
-where name = 'Zaino';
-```
-
-Le modifiche delle quantità azzerano la disponibilità assegnata per quel premio: esegui gli aggiornamenti solo prima dell'evento o dopo aver deciso di azzerare le assegnazioni.
+Nella dashboard, con iscrizioni chiuse e nessun partecipante, usa **Gestione premi → Aggiungi premio**. Inserisci il nome, la quantità e, se disponibili, una descrizione e una foto JPEG, PNG o WebP fino a 2 MB. Puoi salvare e aggiungere altri premi oppure salvare e chiudere; i premi già inseriti possono essere modificati o eliminati. Serve almeno un premio per aprire le iscrizioni. Dopo l'apertura, la lista è bloccata; per un nuovo evento usa il reset prima di modificarla. Le foto sono pubbliche: non caricare immagini riservate.
