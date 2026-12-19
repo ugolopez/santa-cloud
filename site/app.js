@@ -587,17 +587,30 @@
             || (row.forfeited_prize_name
               ? `Premio non ritirato: ${row.forfeited_prize_name}`
               : adminState?.draw_completed ? consolationMessage : "Non ancora sorteggiato");
-          const claimStatus = row.prize_claim_status === "pending"
-            ? `<select class="prize-claim-select" data-participant-id="${escapeHtml(row.participant_id)}" aria-label="Ritiro del premio per ${escapeHtml(row.display_name)}">
-                <option value="pending" selected>In attesa</option>
-                <option value="collected">Ritirato</option>
-                <option value="forfeited">Non ritirato / rinunciato</option>
-              </select>`
-            : row.prize_claim_status === "collected"
-              ? "Ritirato"
-              : row.prize_claim_status === "forfeited"
-                ? "Non ritirato / rinunciato"
-                : "—";
+          let claimStatus = "—";
+          if (row.prize_claim_status === "pending" || row.prize_claim_status === "collected") {
+            claimStatus = `<select class="prize-claim-select" data-participant-id="${escapeAttribute(row.participant_id)}" data-previous-status="${row.prize_claim_status}" aria-label="Ritiro del premio per ${escapeAttribute(row.display_name)}">
+              <option value="pending" ${row.prize_claim_status === "pending" ? "selected" : ""}>In attesa</option>
+              <option value="collected" ${row.prize_claim_status === "collected" ? "selected" : ""}>Ritirato</option>
+              ${row.prize_claim_status === "pending" ? '<option value="forfeited">Non ritirato / rinunciato</option>' : ""}
+            </select>`;
+          } else if (row.prize_claim_status === "forfeited") {
+            const candidates = results.filter((candidate) =>
+              candidate.gift_name === row.forfeited_prize_name && candidate.prize_claim_status === "pending"
+            );
+            const legacySource = row.forfeiture_resolution == null
+              ? `<label>Destinazione della rinuncia precedente
+                  <select class="legacy-prize-source">
+                    <option value="">Scegli la destinazione</option>
+                    <option value="available">Premio rimesso tra i disponibili</option>
+                    ${candidates.map((candidate) => `<option value="${escapeAttribute(candidate.participant_id)}">Riassegnato a ${escapeHtml(candidate.display_name)}</option>`).join("")}
+                  </select>
+                </label>`
+              : "";
+            claimStatus = `Non ritirato / rinunciato ${legacySource}
+              <button type="button" class="undo-forfeiture-button" data-participant-id="${escapeAttribute(row.participant_id)}"
+                data-resolution="${escapeAttribute(row.forfeiture_resolution)}" data-replacement-name="${escapeAttribute(row.forfeiture_replacement_name)}">Correggi rinuncia</button>`;
+          }
           return `<tr><td>${escapeHtml(row.display_name)}</td><td>${escapeHtml(result)}</td><td>${claimStatus}</td></tr>`;
         }).join("")
         : '<tr><td colspan="3">Nessun partecipante iscritto</td></tr>';
@@ -677,6 +690,10 @@
     return element.innerHTML;
   }
 
+  function escapeAttribute(value) {
+    return escapeHtml(value).replace(/"/g, "&quot;");
+  }
+
   adminLoginButton.addEventListener("click", async () => {
     adminMessage.hidden = true;
     const redirectTo = encodeURIComponent(window.location.href.split(/[?#]/)[0]);
@@ -744,11 +761,11 @@
     if (!(select instanceof HTMLSelectElement) || !select.matches(".prize-claim-select")) return;
 
     const status = select.value;
-    if (status === "pending") return;
+    const previousStatus = select.dataset.previousStatus;
     if (status === "forfeited" && !confirm(
       "Confermi che sono trascorsi 5 minuti senza ritiro o che il vincitore ha rinunciato? Il premio verrà riassegnato oppure rimesso tra quelli disponibili."
     )) {
-      select.value = "pending";
+      select.value = previousStatus;
       return;
     }
 
@@ -761,17 +778,60 @@
       await Promise.all([refreshAdminResults(), refreshWorkshopStatus(), refreshPrizeList()]);
       if (result.status === "collected") {
         setAdminStatus("Ritiro del premio registrato");
+      } else if (result.status === "pending") {
+        setAdminStatus("Premio riportato in attesa di ritiro");
       } else if (result.outcome === "reassigned") {
         setAdminStatus(`Premio ${result.prize_name} riassegnato a ${result.replacement_name}`);
       } else {
         setAdminStatus(`Premio ${result.prize_name} rimesso tra quelli disponibili`);
       }
     } catch (error) {
-      select.value = "pending";
+      select.value = previousStatus;
       setAdminStatus(error.message);
       await refreshAdminResults();
     } finally {
       select.disabled = false;
+    }
+  });
+
+  adminResultRows.addEventListener("click", async (event) => {
+    const button = event.target.closest(".undo-forfeiture-button");
+    if (!button) return;
+
+    let replacementId = null;
+    let destination;
+    if (button.dataset.resolution === "") {
+      const source = button.closest("td").querySelector(".legacy-prize-source");
+      if (!source.value) {
+        setAdminStatus("Per una rinuncia precedente, scegli dove era finito il premio");
+        return;
+      }
+      if (source.value !== "available") replacementId = source.value;
+      destination = source.selectedOptions[0].textContent;
+    } else {
+      destination = button.dataset.resolution === "available"
+        ? "Premio rimesso tra i disponibili"
+        : `Riassegnato a ${button.dataset.replacementName || "un altro partecipante"}`;
+    }
+
+    if (!confirm(`Confermi la correzione della rinuncia? ${destination}. Se il premio è stato riassegnato, verrà tolto al nuovo vincitore e gli verrà accodata una email di rettifica.`)) return;
+
+    button.disabled = true;
+    try {
+      const result = await callRpc("undo_prize_forfeiture", {
+        p_participant_id: button.dataset.participantId,
+        p_replacement_id: replacementId
+      });
+      await Promise.all([refreshAdminResults(), refreshWorkshopStatus(), refreshPrizeList()]);
+      const missingEmail = (result.replacement_name && !result.replacement_has_email) || !result.participant_has_email;
+      setAdminStatus(missingEmail
+        ? "Rinuncia corretta. Attenzione: almeno un partecipante non ha un indirizzo email verificato"
+        : "Rinuncia corretta; notifiche accodate");
+    } catch (error) {
+      setAdminStatus(error.message);
+      await refreshAdminResults();
+    } finally {
+      button.disabled = false;
     }
   });
 
