@@ -265,36 +265,120 @@
     adminStatus.hidden = !message;
   }
 
-  async function callRpc(functionName, payload = {}, accessToken = getAccessToken()) {
+  function readAdminSession() {
+    try {
+      return JSON.parse(localStorage.getItem("santa-cloud-session") ?? "null");
+    } catch {
+      return null;
+    }
+  }
+
+  function saveAdminSession(session) {
+    const expiresIn = Number(session.expires_in);
+    const expiresAt = Number(session.expires_at)
+      || (Number.isFinite(expiresIn) ? Math.floor(Date.now() / 1000) + expiresIn : null);
+    localStorage.setItem("santa-cloud-session", JSON.stringify({
+      access_token: session.access_token,
+      refresh_token: session.refresh_token || readAdminSession()?.refresh_token || null,
+      expires_at: expiresAt
+    }));
+  }
+
+  async function refreshAdminSession(force = false) {
+    const session = readAdminSession();
+    if (!session?.access_token) return null;
+
+    const expiresAt = Number(session.expires_at);
+    if (!force && Number.isFinite(expiresAt) && expiresAt > Math.floor(Date.now() / 1000) + 60) {
+      return session.access_token;
+    }
+    if (!session.refresh_token) {
+      localStorage.removeItem("santa-cloud-session");
+      throw new Error("Sessione scaduta. Accedi di nuovo.");
+    }
+
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
-
     try {
       const response = await fetch(
-        `${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/${functionName}`,
+        `${config.supabaseUrl.replace(/\/$/, "")}/auth/v1/token?grant_type=refresh_token`,
         {
           method: "POST",
           headers: {
             apikey: config.supabaseAnonKey,
-            Authorization: `Bearer ${accessToken || config.supabaseAnonKey}`,
+            Authorization: `Bearer ${config.supabaseAnonKey}`,
             "Content-Type": "application/json"
           },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ refresh_token: session.refresh_token }),
           signal: controller.signal
         }
       );
-      const result = await response.json().catch(() => null);
-      if (!response.ok) {
-        throw new Error(result?.message || result?.details || "Richiesta non riuscita");
+      const refreshed = await response.json().catch(() => null);
+      if (!response.ok || !refreshed?.access_token) {
+        localStorage.removeItem("santa-cloud-session");
+        throw new Error("Sessione scaduta. Accedi di nuovo.");
       }
-      return result;
+      saveAdminSession(refreshed);
+      return refreshed.access_token;
     } catch (error) {
       if (controller.signal.aborted) {
-        throw new Error("Supabase non ha risposto entro 15 secondi");
+        throw new Error("Supabase non ha risposto durante il rinnovo della sessione");
       }
       throw error;
     } finally {
       window.clearTimeout(timeoutId);
+    }
+  }
+
+  async function callRpc(functionName, payload = {}, accessToken = null) {
+    let token = accessToken;
+    let retriedExpiredJwt = false;
+
+    if (token === null) {
+      token = getAccessToken()
+        ? await refreshAdminSession(false)
+        : null;
+    }
+
+    while (true) {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
+
+      try {
+        const response = await fetch(
+          `${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/${functionName}`,
+          {
+            method: "POST",
+            headers: {
+              apikey: config.supabaseAnonKey,
+              Authorization: `Bearer ${token || config.supabaseAnonKey}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+          }
+        );
+        const result = await response.json().catch(() => null);
+        if (!response.ok) {
+          const message = String(result?.message || result?.details || "");
+          const jwtExpired = response.status === 401
+            || /JWT expired|jwt expired|token is expired/i.test(message);
+          if (jwtExpired && token && accessToken === null && !retriedExpiredJwt) {
+            retriedExpiredJwt = true;
+            token = await refreshAdminSession(true);
+            continue;
+          }
+          throw new Error(message || "Richiesta non riuscita");
+        }
+        return result;
+      } catch (error) {
+        if (controller.signal.aborted) {
+          throw new Error("Supabase non ha risposto entro 15 secondi");
+        }
+        throw error;
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
     }
   }
 
