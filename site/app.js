@@ -59,6 +59,7 @@
   let participantAuthClient = null;
   let participantRealtimeChannel = null;
   let participantRefreshTimeout = null;
+  let participantStatusPollingInterval = null;
   let signupStep = "details";
   let pendingRegistration = null;
   let resendAvailableAt = 0;
@@ -775,6 +776,9 @@
 
   function startParticipantRealtime() {
     if (participantRealtimeChannel) return;
+    if (participantStatusPollingInterval === null) {
+      participantStatusPollingInterval = window.setInterval(scheduleParticipantRefresh, 15_000);
+    }
     if (typeof window.supabase?.createClient !== "function") {
       if (getAccessToken()) {
         setAdminStatus("Aggiornamenti automatici non disponibili, usa Aggiorna dati");
