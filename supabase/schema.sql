@@ -72,7 +72,7 @@ alter table public.participant_notification_outbox
   drop constraint if exists participant_notification_outbox_event_type_check;
 alter table public.participant_notification_outbox
   add constraint participant_notification_outbox_event_type_check
-  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed', 'draw_result', 'prize_assignment_corrected'));
+  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed', 'draw_result', 'prize_assignment_corrected', 'prize_collected', 'prize_forfeited', 'prize_collection_corrected'));
 
 create table if not exists public.participant_email_request_limits (
   normalized_email text primary key,
@@ -168,6 +168,15 @@ begin
   end if;
 
   case v_notification.event_type
+    when 'prize_collected' then
+      v_subject := 'Premio ritirato — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nIl ritiro del premio ' || v_notification.prize_name || E' è stato registrato. Grazie per aver partecipato a Santa Cloud.';
+    when 'prize_forfeited' then
+      v_subject := 'Aggiornamento sul tuo premio — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nIl premio ' || v_notification.prize_name || E' risulta non ritirato oppure rinunciato. Il diritto al premio è quindi decaduto. Grazie per aver partecipato a Santa Cloud.';
+    when 'prize_collection_corrected' then
+      v_subject := 'Correzione del ritiro — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLa registrazione del ritiro del premio ' || v_notification.prize_name || E' era errata ed è stata corretta. Il premio risulta nuovamente in attesa di ritiro.';
     when 'prize_assignment_corrected' then
       v_subject := 'Correzione del risultato — Santa Cloud';
       v_message := 'Ciao ' || v_notification.participant_name || E'\n\nA causa di un errore nella gestione del sorteggio, il premio ' || v_notification.prize_name || E' ti era stato assegnato per errore. L’assegnazione è stata annullata e al momento non risulti vincitore. Ci scusiamo per l’inconveniente.';
@@ -322,7 +331,7 @@ as $$
   update public.participant_notification_outbox
   set cancelled_at = pg_catalog.now()
   where recipient_email = p_email
-    and event_type in ('draw_result', 'prize_assignment_corrected')
+    and event_type in ('draw_result', 'prize_assignment_corrected', 'prize_collected', 'prize_forfeited', 'prize_collection_corrected')
     and request_id is null
     and cancelled_at is null;
 $$;
@@ -836,12 +845,25 @@ begin
     raise exception 'Partecipante non trovato';
   end if;
 
+  select prize.name into v_prize_name
+  from public.prizes as prize
+  where prize.id = v_participant.prize_id;
+
+  select normalized_email into v_participant_email
+  from public.participant_contacts where participant_id = p_participant_id;
+
   if p_status = 'pending' and v_participant.prize_id is not null
       and v_participant.prize_claim_status = 'collected' then
     update public.participants
     set prize_claim_status = 'pending'
     where id = p_participant_id;
-    return jsonb_build_object('status', 'pending');
+
+    if v_participant_email is not null then
+      perform public.cancel_pending_result_notifications(v_participant_email);
+      insert into public.participant_notification_outbox (event_type, recipient_email, participant_name, prize_name)
+      values ('prize_collection_corrected', v_participant_email, v_participant.display_name, v_prize_name);
+    end if;
+    return jsonb_build_object('status', 'pending', 'participant_has_email', v_participant_email is not null);
   end if;
 
   if v_participant.prize_id is null or v_participant.prize_claim_status <> 'pending'
@@ -854,17 +876,20 @@ begin
     set prize_claim_status = 'collected'
     where id = p_participant_id;
 
-    return jsonb_build_object('status', 'collected');
+    if v_participant_email is not null then
+      perform public.cancel_pending_result_notifications(v_participant_email);
+      insert into public.participant_notification_outbox (event_type, recipient_email, participant_name, prize_name)
+      values ('prize_collected', v_participant_email, v_participant.display_name, v_prize_name);
+    end if;
+
+    return jsonb_build_object('status', 'collected', 'participant_has_email', v_participant_email is not null);
   end if;
 
-  select prize.name
-  into v_prize_name
-  from public.prizes as prize
-  where prize.id = v_participant.prize_id;
-
-  select normalized_email into v_participant_email
-  from public.participant_contacts where participant_id = p_participant_id;
-  perform public.cancel_pending_result_notifications(v_participant_email);
+  if v_participant_email is not null then
+    perform public.cancel_pending_result_notifications(v_participant_email);
+    insert into public.participant_notification_outbox (event_type, recipient_email, participant_name, prize_name)
+    values ('prize_forfeited', v_participant_email, v_participant.display_name, v_prize_name);
+  end if;
 
   update public.participants
   set prize_id = null,
@@ -915,7 +940,9 @@ begin
       'status', 'forfeited',
       'outcome', 'reassigned',
       'prize_name', v_prize_name,
-      'replacement_name', v_replacement_name
+      'replacement_name', v_replacement_name,
+      'participant_has_email', v_participant_email is not null,
+      'replacement_has_email', v_replacement_email is not null
     );
   end if;
 
@@ -932,7 +959,8 @@ begin
     'status', 'forfeited',
     'outcome', 'available',
     'prize_name', v_prize_name,
-    'replacement_name', null
+    'replacement_name', null,
+    'participant_has_email', v_participant_email is not null
   );
 end;
 $$;
