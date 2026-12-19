@@ -378,11 +378,11 @@
           const pending = prize.pending_quantity == null ? "—" : escapeHtml(prize.pending_quantity);
           const image = prizeImageMarkup(prize.image_path);
           const description = prize.description ? `<span class="prize-description">${escapeHtml(prize.description)}</span>` : "";
-          return `<tr><th scope="row">${image}<span>${escapeHtml(prize.name)}</span>${description}</th><td>${available}</td><td>${pending}</td><td>${escapeHtml(prize.quantity)}</td></tr>`;
+          return `<tr><td class="prize-photo">${image}</td><th scope="row" class="prize-name"><span>${escapeHtml(prize.name)}</span>${description}</th><td>${available}</td><td>${pending}</td><td>${escapeHtml(prize.quantity)}</td></tr>`;
         }).join("")
-        : '<tr><td colspan="4">Nessun premio da assegnare o ritirare</td></tr>';
+        : '<tr><td colspan="5">Nessun premio da assegnare o ritirare</td></tr>';
     } catch (error) {
-      prizeList.innerHTML = `<tr><td colspan="4">Elenco premi non disponibile: ${escapeHtml(error.message)}</td></tr>`;
+      prizeList.innerHTML = `<tr><td colspan="5">Elenco premi non disponibile: ${escapeHtml(error.message)}</td></tr>`;
       console.error("Could not load prize list:", error);
     }
   }
