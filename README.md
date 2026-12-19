@@ -13,14 +13,20 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i premi 
    set github_email = 'EMAIL_ASSOCIATA_ALL_ACCOUNT_GITHUB'
    where github_username = 'USERNAME_ACCOUNT_GITHUB_AMMINISTRATORE';
    ```
-3. In Supabase, abilita **Authentication → Providers → Email**. Imposta il template email di accesso per mostrare `{{ .Token }}` come codice OTP. Configura un server SMTP personalizzato per la consegna affidabile dei codici; con Resend, usa `smtp.resend.com`, la porta `465` o `587`, username `resend` e la chiave API come password. Il mittente deve appartenere a un dominio verificato.
-4. Abilita l'estensione **Vault** da **Database → Extensions**. `schema.sql` abilita `pg_net` e invia le notifiche di evento tramite l'API Resend. Crea nel Vault due segreti, senza inserirli nel repository:
+3. Configura Resend per le due tipologie di email:
+   - In **Resend → Domains**, aggiungi e verifica il dominio da usare come mittente. Pubblica i record DNS richiesti (`DKIM`, e, se indicato, `SPF`/MX) e attendi che lo stato diventi verificato.
+   - In **Resend → API Keys**, crea una chiave con permesso di invio email. Mantienila segreta e usala solo come secret Supabase.
+   - In **Supabase → Authentication → Providers → Email**, abilita Email e imposta il template OTP per mostrare `{{ .Token }}`. In **Project Settings → Auth → SMTP Settings**, configura Resend come server SMTP personalizzato: host `smtp.resend.com`, porta `465` o `587`, username `resend`, password uguale alla chiave API Resend e mittente su un indirizzo del dominio verificato.
+   - Questo SMTP serve soprattutto per i codici OTP della verifica dell'iscrizione. Le notifiche gestite dal database e dall'Edge Function usano invece l'API HTTPS di Resend.
+4. Abilita l'estensione **Vault** da **Database → Extensions**. `schema.sql` abilita `pg_net` e invia le notifiche di evento tramite l'API Resend. Crea nel Vault i seguenti tre segreti, senza inserirli nel repository:
 
    ```sql
    select vault.create_secret('CHIAVE_API_RESEND', 'resend_api_key', 'Chiave per le notifiche email');
    select vault.create_secret('Santa Cloud <notifiche@tuo-dominio.it>', 'notification_from', 'Mittente delle notifiche');
    select vault.create_secret('https://IL_TUO_PROJECT_REF.supabase.co', 'supabase_url', 'URL pubblico Supabase per i link delle foto dei premi');
    ```
+
+   Usa sempre lo stesso valore della chiave API nel Vault `resend_api_key` e nei secret della Edge Function `RESEND_API_KEY`. `notification_from` deve avere il formato `Nome mittente <indirizzo@dominio-verificato.it>`. `supabase_url` è necessario solo se si vogliono generare i link pubblici alle foto dal database; può essere omesso solo se non serve includere immagini nelle email.
 
    Se i segreti vengono aggiunti dopo le prime notifiche, rilancia gli invii rimasti in coda:
 
@@ -36,12 +42,25 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i premi 
    supabase functions deploy request-registration-email
    ```
 
-   Sostituisci i valori segnaposto; `RESEND_FROM` deve corrispondere al mittente verificato. Usa gli stessi valori dei segreti Vault: i segreti Vault usati dalle notifiche SQL non sono accessibili automaticamente alla Edge Function. La chiave resta nei segreti della Edge Function e non va inserita nel sito o nel repository.
+   Sostituisci i valori segnaposto; `RESEND_FROM` deve usare lo stesso mittente verificato configurato in `notification_from`. I segreti Vault non sono accessibili automaticamente alla Edge Function, quindi la chiave Resend va configurata anche in `RESEND_API_KEY`. La chiave resta nei secret Supabase e non va inserita nel sito o nel repository.
 6. In **Project Settings → API**, copia il Project URL e la chiave **anon/public** in `site/config.js`. La chiave `service_role` non deve mai essere inserita nel sito.
 7. In locale, servi la cartella `site` con un server statico (ad esempio `python3 -m http.server 8000 --directory site`) e apri `http://localhost:8000`.
 8. In Supabase, abilita il provider GitHub in **Authentication → Providers** e inserisci la Callback URL mostrata da Supabase nella GitHub OAuth App.
 9. Imposta l'URL del sito come autorizzato in Supabase: **Authentication → URL Configuration → Redirect URLs**.
 10. Per pubblicare, abilita **Settings → Pages → Build and deployment → GitHub Actions**. Il workflow pubblica `site/` a ogni push su `main`.
+
+### Verifica della configurazione email
+
+Dopo aver configurato Resend e Supabase:
+
+1. Verifica in **Resend → Domains** che il dominio sia completamente attivo e controlla che DNS, DKIM e SPF non riportino errori.
+2. Verifica in **Supabase → Authentication → SMTP Settings** che il test email OTP venga ricevuto senza usare l'indirizzo del mittente come testo libero.
+3. Testa un'iscrizione reale: deve arrivare prima il codice OTP e poi la mail HTML di conferma con la lista premi e le foto disponibili.
+4. Testa dal pannello admin l'iscrizione, un premio assegnato e un premio ritirato: ogni mail HTML deve contenere una tabella leggibile e il vincitore deve vedere quantità assegnata `1`.
+5. In caso di invio fallito, controlla `participant_notification_outbox` in Supabase: `request_id` indica una richiesta inoltrata a Resend, `last_error` contiene l'errore, `cancelled_at` indica una mail annullata e `attempts` indica i tentativi già eseguiti.
+6. Dopo aver corretto le chiavi o il mittente, rilancia gli invii ancora in coda con `select public.retry_participant_notifications();`.
+
+Le notifiche evento sono inviate come email HTML con contenuto `text` alternativo. Il mittente, i modelli HTML e i link alle foto vengono costruiti dal database tramite `pg_net`; la chiave Resend non viene esposta al browser. Non configurare indirizzi mittente di test o domini non verificati in produzione.
 
 ## Come funziona
 
