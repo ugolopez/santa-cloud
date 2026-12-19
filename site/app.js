@@ -1325,12 +1325,29 @@
 
   resetButton.addEventListener("click", async () => {
     if (!adminState?.draw_completed) return;
-    if (!confirm("Il reset cancellerà partecipanti e assegnazioni, ripristinerà i premi e lascerà le iscrizioni chiuse, continuare?")) return;
+    if (!confirm("Il reset cancellerà partecipanti e assegnazioni e lascerà le iscrizioni chiuse, continuare?")) return;
+
+    const resetPrizes = confirm(
+      "Vuoi eliminare anche tutti i premi configurati? OK = elimina i premi; Annulla = mantiene i premi e ripristina lo stock"
+    );
 
     resetButton.disabled = true;
     try {
-      await callRpc("reset_workshop");
+      const result = await callRpc("reset_workshop", { p_reset_prizes: resetPrizes });
+      let cleanupWarning = "";
+      if (resetPrizes && Array.isArray(result.prize_images)) {
+        for (const imagePath of result.prize_images) {
+          try {
+            await deletePrizeImage(imagePath);
+          } catch (error) {
+            cleanupWarning = cleanupWarning
+              ? `${cleanupWarning} ${error.message}`
+              : ` Foto non rimossa: ${error.message}`;
+          }
+        }
+      }
       await Promise.all([refreshAdmin(), refreshWorkshopStatus(), refreshPrizeList()]);
+      if (cleanupWarning) setAdminStatus(cleanupWarning);
     } catch (error) {
       setAdminStatus(error.message);
     } finally {
