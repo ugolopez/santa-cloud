@@ -243,6 +243,13 @@ input {
   color: #f0d8a6;
 }
 
+.prize-list small {
+  display: block;
+  margin-top: 3px;
+  color: rgb(255 255 255 / 70%);
+  font-size: 11px;
+}
+
 .brand {
   display: inline-flex;
   gap: 10px;

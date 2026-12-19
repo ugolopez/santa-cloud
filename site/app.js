@@ -318,8 +318,8 @@
     remainingCount.textContent = drawCompleted
       ? String(status.remaining_gifts)
       : String(totalGifts);
-    giftCountLabel.textContent = drawCompleted ? "premi ancora in palio" : "premi in palio";
-    prizeListTitle.textContent = drawCompleted ? "Premi ancora in palio" : "Premi in palio";
+    giftCountLabel.textContent = drawCompleted ? "premi non ancora ritirati" : "premi in palio";
+    prizeListTitle.textContent = drawCompleted ? "Premi non ancora ritirati" : "Premi in palio";
     participantCount.textContent = String(participants);
     stockBar.style.width = "0%";
     registrationAllowed = !drawCompleted && registrationsOpen;
@@ -348,10 +348,13 @@
     try {
       const prizes = await callRpc("prize_list");
       prizeList.innerHTML = prizes.length
-        ? prizes.map((prize) =>
-          `<li><span>${escapeHtml(prize.name)}</span><strong>× ${escapeHtml(prize.quantity)}</strong></li>`
-        ).join("")
-        : "<li>Nessun premio configurato</li>";
+        ? prizes.map((prize) => {
+          const breakdown = prize.available_quantity != null && prize.pending_quantity != null
+            ? `<small>Da assegnare: ${escapeHtml(prize.available_quantity)} · Assegnati, da ritirare: ${escapeHtml(prize.pending_quantity)}</small>`
+            : "";
+          return `<li><span>${escapeHtml(prize.name)}${breakdown}</span><strong>× ${escapeHtml(prize.quantity)}</strong></li>`;
+        }).join("")
+        : "<li>Nessun premio da assegnare o ritirare</li>";
     } catch (error) {
       prizeList.innerHTML = `<li>Elenco premi non disponibile: ${escapeHtml(error.message)}</li>`;
       console.error("Could not load prize list:", error);
