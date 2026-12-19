@@ -9,6 +9,7 @@
   const emailRequestMessage = document.querySelector("#email-request-message");
   const resendCodeButton = document.querySelector("#resend-code-button");
   const changeEmailButton = document.querySelector("#change-email-button");
+  const cancelVerificationButton = document.querySelector("#cancel-verification-button");
   const submitButton = document.querySelector("#submit-button");
   const submitButtonLabel = submitButton.querySelector("span:first-child");
   const formMessage = document.querySelector("#form-message");
@@ -93,6 +94,7 @@
     submitButton.disabled = !registrationAllowed || registrationSubmitting;
     updateResendButton();
     changeEmailButton.disabled = registrationSubmitting;
+    cancelVerificationButton.disabled = registrationSubmitting || detailsStep;
   }
 
   function updateResendButton() {
@@ -516,6 +518,15 @@
 
   changeEmailButton.addEventListener("click", () => {
     clearPendingRegistration();
+    verificationCodeInput.value = "";
+    formMessage.hidden = true;
+    setSignupStep("details");
+  });
+
+  cancelVerificationButton.addEventListener("click", () => {
+    clearPendingRegistration();
+    nameInput.value = "";
+    emailInput.value = "";
     verificationCodeInput.value = "";
     formMessage.hidden = true;
     setSignupStep("details");

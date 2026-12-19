@@ -410,6 +410,26 @@ h1 span {
   opacity: 0.7;
 }
 
+.cancel-verification-button {
+  padding: 8px 12px;
+  border: 1px solid rgb(164 62 55 / 28%);
+  border-radius: 999px;
+  background: #fff;
+  color: #8d3933;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cancel-verification-button:hover:not(:disabled) {
+  background: #fff5f4;
+}
+
+.cancel-verification-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
 .button-arrow {
   color: var(--gold);
   font-size: 16px;
