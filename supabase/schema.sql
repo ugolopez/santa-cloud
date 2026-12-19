@@ -345,7 +345,7 @@ begin
       v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLe iscrizioni sono state riaperte e la tua iscrizione è stata mantenuta';
     when 'participant_removed' then
       v_subject := 'Aggiornamento iscrizione — Santa Cloud';
-      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLa tua iscrizione è stata rimossa dall’elenco dei partecipanti';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLa tua iscrizione è stata rimossa dall’amministratore.\n\nPer informazioni, scrivi a cloud@santa.ugolopez.it.\n\nGrazie per aver partecipato a Santa Cloud.';
     when 'prize_added' then
       v_subject := 'Nuovo premio aggiunto — Santa Cloud';
       v_message := 'Ciao ' || v_notification.participant_name || E'\n\nÈ stato aggiunto un nuovo premio:\n\nNome: ' || v_notification.prize_name || v_prize_description || v_prize_quantity || v_prize_image;
@@ -1799,6 +1799,50 @@ $$;
 drop function if exists public.reset_workshop();
 drop function if exists public.reset_workshop(boolean);
 
+create or replace function public.remove_participant(p_participant_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_prize_id bigint;
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Accesso amministratore richiesto';
+  end if;
+  if p_participant_id is null then
+    raise exception 'Partecipante non valido';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
+
+  select prize_id
+  into v_prize_id
+  from public.participants
+  where id = p_participant_id
+  for update;
+
+  if not found then
+    raise exception 'Partecipante non trovato';
+  end if;
+
+  if v_prize_id is not null then
+    update public.prizes
+    set remaining_stock = least(initial_stock, remaining_stock + 1)
+    where id = v_prize_id;
+  end if;
+
+  delete from public.participants
+  where id = p_participant_id;
+
+  return jsonb_build_object(
+    'removed', true,
+    'participant_id', p_participant_id
+  );
+end;
+$$;
+
 create or replace function public.reset_workshop(p_reset_prizes boolean default false)
 returns jsonb
 language plpgsql
@@ -1878,6 +1922,7 @@ revoke all on function public.delete_prize(bigint) from public, anon, authentica
 revoke all on function public.admin_status() from public, anon, authenticated;
 revoke all on function public.admin_results() from public, anon, authenticated;
 revoke all on function public.run_draw() from public, anon, authenticated;
+revoke all on function public.remove_participant(uuid) from public, anon, authenticated;
 revoke all on function public.reset_workshop(boolean) from public, anon, authenticated;
 revoke all on function public.set_registration_state(boolean, boolean) from public, anon, authenticated;
 revoke all on function public.set_prize_claim_status(uuid, text) from public, anon, authenticated;
@@ -1895,6 +1940,7 @@ grant execute on function public.save_prize(bigint, text, text, integer, text) t
 grant execute on function public.delete_prize(bigint) to authenticated;
 grant execute on function public.admin_results() to authenticated;
 grant execute on function public.run_draw() to authenticated;
+grant execute on function public.remove_participant(uuid) to authenticated;
 grant execute on function public.reset_workshop(boolean) to authenticated;
 grant execute on function public.set_registration_state(boolean, boolean) to authenticated;
 grant execute on function public.set_prize_claim_status(uuid, text) to authenticated;
