@@ -12,8 +12,26 @@ create table if not exists public.participants (
   display_name text not null,
   normalized_name text not null unique,
   prize_id bigint references public.prizes (id),
+  prize_claim_status text,
+  forfeited_prize_id bigint references public.prizes (id),
   created_at timestamptz not null default now()
 );
+
+alter table public.participants
+  add column if not exists prize_claim_status text;
+alter table public.participants
+  add column if not exists forfeited_prize_id bigint references public.prizes (id);
+update public.participants
+set prize_claim_status = case when prize_id is null then 'not_applicable' else 'pending' end
+where prize_claim_status is null;
+alter table public.participants
+  alter column prize_claim_status set default 'not_applicable',
+  alter column prize_claim_status set not null;
+alter table public.participants
+  drop constraint if exists participants_prize_claim_status_check;
+alter table public.participants
+  add constraint participants_prize_claim_status_check
+  check (prize_claim_status in ('not_applicable', 'pending', 'collected', 'forfeited'));
 
 create table if not exists public.participant_contacts (
   participant_id uuid primary key references public.participants (id) on delete cascade,
@@ -141,7 +159,7 @@ begin
         v_message := 'Ciao ' || v_notification.participant_name || E'\n\nIl sorteggio è concluso. Questa volta non hai vinto un premio. Grazie per aver partecipato a Santa Cloud.';
       else
         v_subject := 'Complimenti, hai vinto! — Santa Cloud';
-        v_message := 'Ciao ' || v_notification.participant_name || E'\n\nComplimenti! Hai vinto: ' || v_notification.prize_name || E'.\n\nGrazie per aver partecipato a Santa Cloud.';
+        v_message := 'Ciao ' || v_notification.participant_name || E'\n\nComplimenti! Hai vinto: ' || v_notification.prize_name || E'.\n\nRitira il premio entro 5 minuti dalla ricezione di questa email. Trascorso il termine, perderai il diritto al premio.\n\nGrazie per aver partecipato a Santa Cloud.';
       end if;
     when 'registration_confirmed' then
       v_subject := 'Iscrizione confermata — Santa Cloud';
@@ -689,8 +707,15 @@ begin
 end;
 $$;
 
+drop function if exists public.admin_results();
 create or replace function public.admin_results()
-returns table(display_name text, gift_name text)
+returns table(
+  participant_id uuid,
+  display_name text,
+  gift_name text,
+  prize_claim_status text,
+  forfeited_prize_name text
+)
 language plpgsql
 security definer
 set search_path = ''
@@ -701,10 +726,135 @@ begin
   end if;
 
   return query
-  select attendee.display_name, prize.name
+  select attendee.id,
+         attendee.display_name,
+         prize.name,
+         attendee.prize_claim_status,
+         forfeited_prize.name
   from public.participants as attendee
   left join public.prizes as prize on prize.id = attendee.prize_id
+  left join public.prizes as forfeited_prize on forfeited_prize.id = attendee.forfeited_prize_id
   order by attendee.display_name;
+end;
+$$;
+
+create or replace function public.set_prize_claim_status(
+  p_participant_id uuid,
+  p_status text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_participant public.participants%rowtype;
+  v_prize_name text;
+  v_replacement_id uuid;
+  v_replacement_name text;
+  v_replacement_email text;
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Accesso amministratore richiesto';
+  end if;
+
+  if p_status is null or p_status not in ('collected', 'forfeited') then
+    raise exception 'Stato del ritiro non valido';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
+
+  if not exists (
+    select 1 from public.event_settings
+    where id = 1 and draw_completed
+  ) then
+    raise exception 'Il sorteggio non è stato completato';
+  end if;
+
+  select *
+  into v_participant
+  from public.participants
+  where id = p_participant_id
+  for update;
+
+  if not found then
+    raise exception 'Partecipante non trovato';
+  end if;
+
+  if v_participant.prize_id is null or v_participant.prize_claim_status <> 'pending' then
+    raise exception 'Il premio non è in attesa di ritiro';
+  end if;
+
+  if p_status = 'collected' then
+    update public.participants
+    set prize_claim_status = 'collected'
+    where id = p_participant_id;
+
+    return jsonb_build_object('status', 'collected');
+  end if;
+
+  select prize.name
+  into v_prize_name
+  from public.prizes as prize
+  where prize.id = v_participant.prize_id;
+
+  update public.participants
+  set prize_id = null,
+      prize_claim_status = 'forfeited',
+      forfeited_prize_id = v_participant.prize_id
+  where id = p_participant_id;
+
+  select attendee.id, attendee.display_name, contact.normalized_email
+  into v_replacement_id, v_replacement_name, v_replacement_email
+  from public.participants as attendee
+  left join public.participant_contacts as contact
+    on contact.participant_id = attendee.id
+  where attendee.prize_id is null
+    and attendee.prize_claim_status = 'not_applicable'
+  order by pg_catalog.random()
+  limit 1
+  for update of attendee;
+
+  if v_replacement_id is not null then
+    update public.participants
+    set prize_id = v_participant.prize_id,
+        prize_claim_status = 'pending',
+        forfeited_prize_id = null
+    where id = v_replacement_id;
+
+    if v_replacement_email is not null then
+      insert into public.participant_notification_outbox (
+        event_type,
+        recipient_email,
+        participant_name,
+        prize_name
+      )
+      values (
+        'draw_result',
+        v_replacement_email,
+        v_replacement_name,
+        v_prize_name
+      );
+    end if;
+
+    return jsonb_build_object(
+      'status', 'forfeited',
+      'outcome', 'reassigned',
+      'prize_name', v_prize_name,
+      'replacement_name', v_replacement_name
+    );
+  end if;
+
+  update public.prizes
+  set remaining_stock = remaining_stock + 1
+  where id = v_participant.prize_id;
+
+  return jsonb_build_object(
+    'status', 'forfeited',
+    'outcome', 'available',
+    'prize_name', v_prize_name,
+    'replacement_name', null
+  );
 end;
 $$;
 
@@ -747,8 +897,12 @@ begin
   end if;
 
   update public.participants
-  set prize_id = null
-  where prize_id is not null;
+  set prize_id = null,
+      prize_claim_status = 'not_applicable',
+      forfeited_prize_id = null
+  where prize_id is not null
+     or prize_claim_status is distinct from 'not_applicable'
+     or forfeited_prize_id is not null;
 
   update public.prizes
   set remaining_stock = initial_stock
@@ -771,6 +925,13 @@ begin
   where attendee.id = shuffled.id;
 
   get diagnostics v_assigned = row_count;
+
+  update public.participants
+  set prize_claim_status = case
+        when prize_id is null then 'not_applicable'
+        else 'pending'
+      end,
+      forfeited_prize_id = null;
 
   update public.prizes as prize
   set remaining_stock = prize.initial_stock - (
@@ -877,6 +1038,7 @@ revoke all on function public.admin_results() from public, anon, authenticated;
 revoke all on function public.run_draw() from public, anon, authenticated;
 revoke all on function public.reset_workshop() from public, anon, authenticated;
 revoke all on function public.set_registration_state(boolean, boolean) from public, anon, authenticated;
+revoke all on function public.set_prize_claim_status(uuid, text) from public, anon, authenticated;
 drop function if exists public.register_and_assign(text);
 grant execute on function public.workshop_status() to anon, authenticated;
 grant execute on function public.prize_list() to anon, authenticated;
@@ -887,4 +1049,5 @@ grant execute on function public.admin_results() to authenticated;
 grant execute on function public.run_draw() to authenticated;
 grant execute on function public.reset_workshop() to authenticated;
 grant execute on function public.set_registration_state(boolean, boolean) to authenticated;
+grant execute on function public.set_prize_claim_status(uuid, text) to authenticated;
 grant execute on function public.request_registered_participant_notice(text) to service_role;

@@ -584,10 +584,23 @@
       adminResultRows.innerHTML = results.length
         ? results.map((row) => {
           const result = row.gift_name
-            || (adminState?.draw_completed ? consolationMessage : "Non ancora sorteggiato");
-          return `<tr><td>${escapeHtml(row.display_name)}</td><td>${escapeHtml(result)}</td></tr>`;
+            || (row.forfeited_prize_name
+              ? `Premio non ritirato: ${row.forfeited_prize_name}`
+              : adminState?.draw_completed ? consolationMessage : "Non ancora sorteggiato");
+          const claimStatus = row.prize_claim_status === "pending"
+            ? `<select class="prize-claim-select" data-participant-id="${escapeHtml(row.participant_id)}" aria-label="Ritiro del premio per ${escapeHtml(row.display_name)}">
+                <option value="pending" selected>In attesa</option>
+                <option value="collected">Ritirato</option>
+                <option value="forfeited">Non ritirato / rinunciato</option>
+              </select>`
+            : row.prize_claim_status === "collected"
+              ? "Ritirato"
+              : row.prize_claim_status === "forfeited"
+                ? "Non ritirato / rinunciato"
+                : "—";
+          return `<tr><td>${escapeHtml(row.display_name)}</td><td>${escapeHtml(result)}</td><td>${claimStatus}</td></tr>`;
         }).join("")
-        : '<tr><td colspan="2">Nessun partecipante iscritto</td></tr>';
+        : '<tr><td colspan="3">Nessun partecipante iscritto</td></tr>';
     } catch (error) {
       setAdminStatus(error.message);
     }
@@ -723,6 +736,42 @@
       await refreshAdmin();
     } finally {
       refreshAdminButton.disabled = Boolean(adminState?.draw_completed);
+    }
+  });
+
+  adminResultRows.addEventListener("change", async (event) => {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement) || !select.matches(".prize-claim-select")) return;
+
+    const status = select.value;
+    if (status === "pending") return;
+    if (status === "forfeited" && !confirm(
+      "Confermi che sono trascorsi 5 minuti senza ritiro o che il vincitore ha rinunciato? Il premio verrà riassegnato oppure rimesso tra quelli disponibili."
+    )) {
+      select.value = "pending";
+      return;
+    }
+
+    select.disabled = true;
+    try {
+      const result = await callRpc("set_prize_claim_status", {
+        p_participant_id: select.dataset.participantId,
+        p_status: status
+      });
+      await Promise.all([refreshAdminResults(), refreshWorkshopStatus(), refreshPrizeList()]);
+      if (result.status === "collected") {
+        setAdminStatus("Ritiro del premio registrato");
+      } else if (result.outcome === "reassigned") {
+        setAdminStatus(`Premio ${result.prize_name} riassegnato a ${result.replacement_name}`);
+      } else {
+        setAdminStatus(`Premio ${result.prize_name} rimesso tra quelli disponibili`);
+      }
+    } catch (error) {
+      select.value = "pending";
+      setAdminStatus(error.message);
+      await refreshAdminResults();
+    } finally {
+      select.disabled = false;
     }
   });
 
