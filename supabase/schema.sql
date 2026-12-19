@@ -643,8 +643,7 @@ security definer
 set search_path = ''
 as $$
   select public.is_platform_admin()
-    and exists (select 1 from public.event_settings where id = 1 and not registrations_open and not draw_completed)
-    and not exists (select 1 from public.participants);
+    and exists (select 1 from public.event_settings where id = 1 and not draw_completed);
 $$;
 
 create or replace function public.can_delete_prize_image(p_name text)
@@ -710,7 +709,7 @@ declare
 begin
   perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
   if not public.can_manage_prizes() then
-    raise exception 'Puoi modificare i premi solo prima delle iscrizioni, senza partecipanti';
+    raise exception 'Puoi modificare i premi solo prima del sorteggio';
   end if;
   if char_length(v_name) < 1 or char_length(v_name) > 80
       or char_length(coalesce(v_description, '')) > 250
@@ -750,7 +749,7 @@ as $$
 begin
   perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
   if not public.can_manage_prizes() then
-    raise exception 'Puoi modificare i premi solo prima delle iscrizioni, senza partecipanti';
+    raise exception 'Puoi modificare i premi solo prima del sorteggio';
   end if;
   delete from public.prizes where id = p_id;
   if not found then raise exception 'Premio non trovato'; end if;
