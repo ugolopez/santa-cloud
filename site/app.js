@@ -390,7 +390,7 @@
 
   async function refreshAdminPrizes() {
     adminPrizes = await callRpc("admin_prizes");
-    const canEdit = !adminState.registrations_open && !adminState.draw_completed && Number(adminState.participants_count) === 0;
+    const canEdit = !adminState.draw_completed;
     adminPrizeList.innerHTML = adminPrizes.length
       ? adminPrizes.map((prize) => `<li>${prizeImageMarkup(prize.image_path)}<span><strong>${escapeHtml(prize.name)}</strong> × ${escapeHtml(prize.quantity)}${prize.description ? `<span class="admin-prize-description">${escapeHtml(prize.description)}</span>` : ""}</span>${canEdit ? `<button type="button" data-edit-prize="${escapeAttribute(prize.id)}">Modifica</button><button type="button" data-delete-prize="${escapeAttribute(prize.id)}">Elimina</button>` : ""}</li>`).join("")
       : "<li>Nessun premio aggiunto.</li>";
@@ -636,13 +636,11 @@
       adminMessage.hidden = true;
       participantArea.hidden = true;
       adminPanel.hidden = false;
-      const canEditPrizes = !status.registrations_open && !status.draw_completed && Number(status.participants_count) === 0;
+      const canEditPrizes = !status.draw_completed;
       prizeEditor.hidden = !canEditPrizes;
       prizeEditorLocked.hidden = canEditPrizes;
       if (!canEditPrizes) {
-        prizeEditorLocked.textContent = status.draw_completed || Number(status.participants_count) > 0
-          ? "I premi non sono modificabili con partecipanti o dopo il sorteggio. Per un nuovo evento, usa il reset."
-          : "Per modificare i premi, chiudi le iscrizioni.";
+        prizeEditorLocked.textContent = "I premi non sono modificabili dopo il sorteggio. Per un nuovo evento, usa il reset.";
       }
       registrationToggleButton.hidden = status.draw_completed;
       resetButton.hidden = !status.draw_completed;
@@ -1047,10 +1045,6 @@
   registrationToggleButton.addEventListener("click", async () => {
     if (!adminState || adminState.draw_completed) return;
     const openRegistrations = !adminState.registrations_open;
-    if (openRegistrations && !prizeForm.hidden) {
-      setAdminStatus("Salva o chiudi il modulo del premio prima di aprire le iscrizioni");
-      return;
-    }
     let clearParticipants = false;
 
     if (openRegistrations) {
@@ -1085,6 +1079,10 @@
 
   drawButton.addEventListener("click", async () => {
     if (!adminState || adminState.draw_completed) return;
+    if (!prizeForm.hidden || savingPrize) {
+      setAdminStatus("Salva o chiudi il modulo del premio prima di effettuare il sorteggio");
+      return;
+    }
 
     if (adminState.registrations_open) {
       if (!confirm("Le iscrizioni sono ancora aperte, vuoi chiuderle prima di effettuare il sorteggio?")) return;
