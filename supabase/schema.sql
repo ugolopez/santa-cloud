@@ -982,6 +982,12 @@ after insert or update or delete on public.prizes
 for each row
 execute function public.broadcast_participant_changes();
 
+drop trigger if exists event_settings_realtime_broadcast on public.event_settings;
+create trigger event_settings_realtime_broadcast
+after insert or update or delete on public.event_settings
+for each row
+execute function public.broadcast_participant_changes();
+
 create or replace function public.admin_status()
 returns jsonb
 language plpgsql
