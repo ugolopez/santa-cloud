@@ -217,6 +217,22 @@ begin
     return;
   end if;
 
+  if coalesce(v_supabase_url, '') = '' then
+    begin
+      v_supabase_url := regexp_replace(
+        coalesce(auth.jwt()->>'iss', ''),
+        '/auth/v1/?$',
+        ''
+      );
+      if v_supabase_url !~ '^https://[^/]+$' then
+        v_supabase_url := null;
+      end if;
+    exception
+      when undefined_function or undefined_table then
+        v_supabase_url := null;
+    end;
+  end if;
+
   v_prize_description := case
     when nullif(btrim(coalesce(v_notification.prize_description, '')), '') is null
       then ''
