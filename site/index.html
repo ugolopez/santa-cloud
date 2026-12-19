@@ -7,10 +7,10 @@
     <meta name="description" content="Registrati al workshop di Santa Cloud e scopri il tuo premio">
     <title>Santa Cloud — La lotteria dei premi</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-    <link rel="stylesheet" href="./styles.css?v=10">
+    <link rel="stylesheet" href="./styles.css?v=11">
     <script src="./config.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1" defer></script>
-    <script src="./app.js?v=23" defer></script>
+    <script src="./app.js?v=24" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -129,6 +129,32 @@
           <button id="registration-toggle-button" class="draw-button" type="button">Chiudi iscrizioni</button>
           <button id="draw-button" class="draw-button" type="button">Effettua il sorteggio</button>
           <button id="reset-button" class="reset-button" type="button" hidden>Resetta evento</button>
+        </div>
+        <div class="admin-prizes">
+          <h3>Gestione premi</h3>
+          <ul id="admin-prize-list"></ul>
+          <p id="prize-editor-locked">Per modificare i premi, chiudi le iscrizioni prima di avere partecipanti.</p>
+          <div id="prize-editor" hidden>
+            <p>Aggiungi i premi prima di aprire le iscrizioni. Foto e descrizione sono facoltative.</p>
+            <form id="prize-form" hidden>
+              <label for="prize-name">Nome del premio</label>
+              <input id="prize-name" maxlength="80" required>
+              <label for="prize-description">Breve descrizione</label>
+              <textarea id="prize-description" maxlength="250" rows="2"></textarea>
+              <label for="prize-quantity">Quantità</label>
+              <input id="prize-quantity" type="number" min="1" max="2147483647" value="1" required>
+              <label for="prize-image">Foto (JPEG, PNG o WebP, massimo 2 MB)</label>
+              <input id="prize-image" type="file" accept="image/jpeg,image/png,image/webp">
+              <label id="prize-remove-image-label" hidden><input id="prize-remove-image" type="checkbox"> Rimuovi la foto attuale</label>
+              <div class="prize-form-actions">
+                <button class="draw-button" type="submit" name="action" value="add">Salva e aggiungi un altro</button>
+                <button class="draw-button" type="submit" name="action" value="close">Salva e chiudi</button>
+                <button id="prize-form-cancel" class="reset-button" type="button">Chiudi senza salvare</button>
+              </div>
+              <p id="prize-form-message" role="status" aria-live="polite"></p>
+            </form>
+            <button id="add-prize-button" class="draw-button" type="button">Aggiungi premio</button>
+          </div>
         </div>
         <div id="admin-results" class="admin-results" hidden>
           <h3>Partecipanti e risultati</h3>

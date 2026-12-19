@@ -3,9 +3,14 @@ create extension if not exists pg_net with schema extensions;
 create table if not exists public.prizes (
   id bigint generated always as identity primary key,
   name text not null unique,
+  description text,
+  image_path text,
   initial_stock integer not null check (initial_stock >= 0),
   remaining_stock integer not null check (remaining_stock >= 0 and remaining_stock <= initial_stock)
 );
+
+alter table public.prizes add column if not exists description text;
+alter table public.prizes add column if not exists image_path text;
 
 create table if not exists public.participants (
   id uuid primary key default gen_random_uuid(),
@@ -90,10 +95,12 @@ alter table public.participant_email_request_limits enable row level security;
 
 create table if not exists public.event_settings (
   id smallint primary key default 1 check (id = 1),
-  registrations_open boolean not null default true,
+  registrations_open boolean not null default false,
   draw_completed boolean not null default false,
   drawn_at timestamptz
 );
+
+alter table public.event_settings alter column registrations_open set default false;
 
 insert into public.event_settings (id)
 values (1)
@@ -431,15 +438,6 @@ execute function public.notify_all_participant_removal();
 revoke all on public.prizes, public.participants, public.event_settings, public.admin_users from anon, authenticated;
 revoke all on public.participant_contacts, public.participant_notification_outbox, public.participant_email_request_limits from public, anon, authenticated;
 
-insert into public.prizes (name, initial_stock, remaining_stock)
-values
-  ('Zaino', 1, 1),
-  ('Felpa', 1, 1),
-  ('Polo', 1, 1),
-  ('T-shirt', 1, 1),
-  ('Penna', 2, 2)
-on conflict (name) do nothing;
-
 create or replace function public.workshop_status()
 returns jsonb
 language sql
@@ -464,7 +462,7 @@ $$;
 
 drop function if exists public.prize_list();
 create or replace function public.prize_list()
-returns table(name text, quantity integer, available_quantity integer, pending_quantity integer)
+returns table(name text, quantity integer, available_quantity integer, pending_quantity integer, description text, image_path text)
 language sql
 security definer
 set search_path = ''
@@ -474,7 +472,9 @@ as $$
            then prize.remaining_stock + pending.quantity
            else prize.initial_stock end,
          case when settings.draw_completed then prize.remaining_stock else prize.initial_stock end,
-         case when settings.draw_completed then pending.quantity else 0 end
+         case when settings.draw_completed then pending.quantity else 0 end,
+         prize.description,
+         prize.image_path
   from public.prizes as prize
   cross join public.event_settings as settings
   cross join lateral (
@@ -628,6 +628,135 @@ as $$
   );
 $$;
 
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('prize-images', 'prize-images', true, 2097152, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types
+where storage.buckets.id = excluded.id;
+
+create or replace function public.can_manage_prizes()
+returns boolean
+language sql
+security definer
+set search_path = ''
+as $$
+  select public.is_platform_admin()
+    and exists (select 1 from public.event_settings where id = 1 and not registrations_open and not draw_completed)
+    and not exists (select 1 from public.participants);
+$$;
+
+create or replace function public.can_delete_prize_image(p_name text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_platform_admin() then return false; end if;
+  perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
+  return public.can_manage_prizes()
+    and not exists (select 1 from public.prizes where image_path = p_name);
+end;
+$$;
+
+drop policy if exists prize_images_insert on storage.objects;
+create policy prize_images_insert on storage.objects for insert to authenticated
+with check (
+  bucket_id = 'prize-images'
+  and name ~ '^images/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
+  and public.can_manage_prizes()
+);
+
+drop policy if exists prize_images_select on storage.objects;
+create policy prize_images_select on storage.objects for select to authenticated
+using (bucket_id = 'prize-images' and public.can_manage_prizes());
+
+drop policy if exists prize_images_delete on storage.objects;
+create policy prize_images_delete on storage.objects for delete to authenticated
+using (
+  bucket_id = 'prize-images'
+  and public.can_delete_prize_image(name)
+);
+
+create or replace function public.admin_prizes()
+returns table(id bigint, name text, description text, image_path text, quantity integer)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Accesso amministratore richiesto';
+  end if;
+  return query select p.id, p.name, p.description, p.image_path, p.initial_stock
+    from public.prizes as p order by p.name;
+end;
+$$;
+
+create or replace function public.save_prize(
+  p_id bigint, p_name text, p_description text, p_quantity integer, p_image_path text
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id bigint;
+  v_name text := btrim(coalesce(p_name, ''));
+  v_description text := nullif(btrim(coalesce(p_description, '')), '');
+begin
+  perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
+  if not public.can_manage_prizes() then
+    raise exception 'Puoi modificare i premi solo prima delle iscrizioni, senza partecipanti';
+  end if;
+  if char_length(v_name) < 1 or char_length(v_name) > 80
+      or char_length(coalesce(v_description, '')) > 250
+      or p_quantity is null or p_quantity < 1 then
+    raise exception 'Inserisci un nome valido, una descrizione breve e una quantità positiva';
+  end if;
+  if p_image_path is not null and (
+    p_image_path !~ '^images/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$'
+    or not exists (select 1 from storage.objects where bucket_id = 'prize-images' and name = p_image_path)
+  ) then
+    raise exception 'Foto del premio non disponibile';
+  end if;
+  if p_id is null then
+    insert into public.prizes (name, description, initial_stock, remaining_stock, image_path)
+    values (v_name, v_description, p_quantity, p_quantity, p_image_path)
+    returning id into v_id;
+  else
+    update public.prizes
+    set name = v_name, description = v_description, initial_stock = p_quantity,
+        remaining_stock = p_quantity, image_path = p_image_path
+    where id = p_id returning id into v_id;
+    if not found then raise exception 'Premio non trovato'; end if;
+  end if;
+  return v_id;
+exception
+  when unique_violation then
+    raise exception 'Esiste già un premio con questo nome: modifica la sua quantità';
+end;
+$$;
+
+create or replace function public.delete_prize(p_id bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
+  if not public.can_manage_prizes() then
+    raise exception 'Puoi modificare i premi solo prima delle iscrizioni, senza partecipanti';
+  end if;
+  delete from public.prizes where id = p_id;
+  if not found then raise exception 'Premio non trovato'; end if;
+end;
+$$;
+
 grant select on public.participants to authenticated;
 
 do $$
@@ -689,6 +818,12 @@ after insert or update or delete on public.participants
 for each row
 execute function public.broadcast_participant_changes();
 
+drop trigger if exists prizes_realtime_broadcast on public.prizes;
+create trigger prizes_realtime_broadcast
+after insert or update or delete on public.prizes
+for each row
+execute function public.broadcast_participant_changes();
+
 create or replace function public.admin_status()
 returns jsonb
 language plpgsql
@@ -744,6 +879,10 @@ begin
     where id = 1 and draw_completed
   ) then
     raise exception 'Non è possibile modificare le iscrizioni dopo il sorteggio';
+  end if;
+
+  if p_open and not exists (select 1 from public.prizes where initial_stock > 0) then
+    raise exception 'Aggiungi almeno un premio prima di aprire le iscrizioni';
   end if;
 
   if p_open and p_clear_participants then
@@ -1118,6 +1257,10 @@ begin
     raise exception 'Non ci sono partecipanti da sorteggiare';
   end if;
 
+  if v_units = 0 then
+    raise exception 'Non ci sono premi da sorteggiare';
+  end if;
+
   if exists (
     select 1 from public.event_settings
     where id = 1 and registrations_open
@@ -1238,13 +1381,13 @@ begin
   where remaining_stock is distinct from initial_stock;
 
   update public.event_settings
-  set registrations_open = true,
+  set registrations_open = false,
       draw_completed = false,
       drawn_at = null
   where id = 1;
 
   return jsonb_build_object(
-    'registrations_open', true,
+    'registrations_open', false,
     'draw_completed', false,
     'participants_count', 0
   );
@@ -1264,6 +1407,11 @@ revoke all on function public.notify_participant_removal() from public, anon, au
 revoke all on function public.notify_all_participant_removal() from public, anon, authenticated;
 revoke all on function public.participant_result(text) from public, anon, authenticated;
 revoke all on function public.is_platform_admin() from public, anon, authenticated;
+revoke all on function public.can_manage_prizes() from public, anon, authenticated;
+revoke all on function public.can_delete_prize_image(text) from public, anon, authenticated;
+revoke all on function public.admin_prizes() from public, anon, authenticated;
+revoke all on function public.save_prize(bigint, text, text, integer, text) from public, anon, authenticated;
+revoke all on function public.delete_prize(bigint) from public, anon, authenticated;
 revoke all on function public.admin_status() from public, anon, authenticated;
 revoke all on function public.admin_results() from public, anon, authenticated;
 revoke all on function public.run_draw() from public, anon, authenticated;
@@ -1277,6 +1425,11 @@ grant execute on function public.prize_list() to anon, authenticated;
 grant execute on function public.register_participant(text) to authenticated;
 grant execute on function public.participant_result(text) to anon, authenticated;
 grant execute on function public.admin_status() to authenticated;
+grant execute on function public.can_manage_prizes() to authenticated;
+grant execute on function public.can_delete_prize_image(text) to authenticated;
+grant execute on function public.admin_prizes() to authenticated;
+grant execute on function public.save_prize(bigint, text, text, integer, text) to authenticated;
+grant execute on function public.delete_prize(bigint) to authenticated;
 grant execute on function public.admin_results() to authenticated;
 grant execute on function public.run_draw() to authenticated;
 grant execute on function public.reset_workshop() to authenticated;

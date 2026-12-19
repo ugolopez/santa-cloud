@@ -1,3 +1,4 @@
+-- Script storico: usa la gestione premi nella dashboard invece di eseguirlo.
 begin;
 
 do $$
