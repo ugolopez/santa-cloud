@@ -27,6 +27,7 @@ create table if not exists public.participant_notification_outbox (
   event_type text not null,
   recipient_email text not null,
   participant_name text not null,
+  prize_name text,
   request_id bigint,
   attempts integer not null default 0,
   last_error text,
@@ -34,10 +35,12 @@ create table if not exists public.participant_notification_outbox (
 );
 
 alter table public.participant_notification_outbox
+  add column if not exists prize_name text;
+alter table public.participant_notification_outbox
   drop constraint if exists participant_notification_outbox_event_type_check;
 alter table public.participant_notification_outbox
   add constraint participant_notification_outbox_event_type_check
-  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed'));
+  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed', 'draw_result'));
 
 create table if not exists public.participant_email_request_limits (
   normalized_email text primary key,
@@ -132,6 +135,14 @@ begin
   end if;
 
   case v_notification.event_type
+    when 'draw_result' then
+      if v_notification.prize_name is null then
+        v_subject := 'Esito del sorteggio — Santa Cloud';
+        v_message := 'Ciao ' || v_notification.participant_name || E'\n\nIl sorteggio è concluso. Questa volta non hai vinto un premio. Grazie per aver partecipato a Santa Cloud.';
+      else
+        v_subject := 'Complimenti, hai vinto! — Santa Cloud';
+        v_message := 'Ciao ' || v_notification.participant_name || E'\n\nComplimenti! Hai vinto: ' || v_notification.prize_name || E'.\n\nGrazie per aver partecipato a Santa Cloud.';
+      end if;
     when 'registration_confirmed' then
       v_subject := 'Iscrizione confermata — Santa Cloud';
       v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLa tua iscrizione a Santa Cloud è stata confermata. Il nome assegnato alla tua iscrizione è "' || v_notification.participant_name || E'".\nConservalo per identificare la tua partecipazione e il risultato del sorteggio.';
@@ -778,6 +789,23 @@ begin
       draw_completed = true,
       drawn_at = pg_catalog.now()
   where id = 1;
+
+  insert into public.participant_notification_outbox (
+    event_type,
+    recipient_email,
+    participant_name,
+    prize_name
+  )
+  select
+    'draw_result',
+    contact.normalized_email,
+    attendee.display_name,
+    prize.name
+  from public.participants as attendee
+  join public.participant_contacts as contact
+    on contact.participant_id = attendee.id
+  left join public.prizes as prize
+    on prize.id = attendee.prize_id;
 
   return jsonb_build_object(
     'assigned_count', v_assigned,
