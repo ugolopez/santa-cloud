@@ -62,6 +62,10 @@ create table if not exists public.participant_notification_outbox (
   recipient_email text not null,
   participant_name text not null,
   prize_name text,
+  prize_description text,
+  prize_quantity integer,
+  prize_image_path text,
+  prize_list text,
   request_id bigint,
   cancelled_at timestamptz,
   attempts integer not null default 0,
@@ -72,12 +76,20 @@ create table if not exists public.participant_notification_outbox (
 alter table public.participant_notification_outbox
   add column if not exists prize_name text;
 alter table public.participant_notification_outbox
+  add column if not exists prize_description text;
+alter table public.participant_notification_outbox
+  add column if not exists prize_quantity integer;
+alter table public.participant_notification_outbox
+  add column if not exists prize_image_path text;
+alter table public.participant_notification_outbox
+  add column if not exists prize_list text;
+alter table public.participant_notification_outbox
   add column if not exists cancelled_at timestamptz;
 alter table public.participant_notification_outbox
   drop constraint if exists participant_notification_outbox_event_type_check;
 alter table public.participant_notification_outbox
   add constraint participant_notification_outbox_event_type_check
-  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed', 'draw_result', 'prize_assignment_corrected', 'prize_collected', 'prize_forfeited', 'prize_collection_corrected'));
+  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed', 'draw_result', 'prize_assignment_corrected', 'prize_collected', 'prize_forfeited', 'prize_collection_corrected', 'prize_added', 'prize_modified', 'prize_removed'));
 
 create table if not exists public.participant_email_request_limits (
   normalized_email text primary key,
@@ -132,9 +144,13 @@ declare
   v_notification record;
   v_api_key text;
   v_from text;
+  v_supabase_url text;
   v_request_id bigint;
   v_subject text;
   v_message text;
+  v_prize_description text;
+  v_prize_quantity text;
+  v_prize_image text;
 begin
   select *
   into v_notification
@@ -153,10 +169,11 @@ begin
   begin
     select
       max(secret.decrypted_secret) filter (where secret.name = 'resend_api_key'),
-      max(secret.decrypted_secret) filter (where secret.name = 'notification_from')
-    into v_api_key, v_from
+      max(secret.decrypted_secret) filter (where secret.name = 'notification_from'),
+      max(secret.decrypted_secret) filter (where secret.name = 'supabase_url')
+    into v_api_key, v_from, v_supabase_url
     from vault.decrypted_secrets as secret
-    where secret.name in ('resend_api_key', 'notification_from');
+    where secret.name in ('resend_api_key', 'notification_from', 'supabase_url');
   exception
     when undefined_table or invalid_schema_name then
       update public.participant_notification_outbox
@@ -173,6 +190,24 @@ begin
     where id = p_notification_id;
     return;
   end if;
+
+  v_prize_description := case
+    when nullif(btrim(coalesce(v_notification.prize_description, '')), '') is null
+      then ''
+    else E'\nDescrizione: ' || v_notification.prize_description
+  end;
+  v_prize_quantity := case
+    when v_notification.prize_quantity is null
+      then ''
+    else E'\nQuantità: ' || v_notification.prize_quantity::text
+  end;
+  v_prize_image := case
+    when nullif(v_notification.prize_image_path, '') is null
+      then ''
+    when coalesce(v_supabase_url, '') <> ''
+      then E'\nFoto: ' || rtrim(v_supabase_url, '/') || '/storage/v1/object/public/prize-images/' || v_notification.prize_image_path
+    else E'\nFoto: ' || v_notification.prize_image_path
+  end;
 
   case v_notification.event_type
     when 'prize_collected' then
@@ -193,11 +228,16 @@ begin
         v_message := 'Ciao ' || v_notification.participant_name || E'\n\nIl sorteggio è concluso. Per il momento non hai vinto un premio.\n\nAttendi qualche minuto: se un premio non viene ritirato o qualcuno vi rinuncia, potresti essere ripescato/a. In tal caso riceverai un’altra email con il premio assegnato.\n\nGrazie per aver partecipato a Santa Cloud.';
       else
         v_subject := 'Complimenti, hai vinto! — Santa Cloud';
-        v_message := 'Ciao ' || v_notification.participant_name || E'\n\nComplimenti! Hai vinto: ' || v_notification.prize_name || E'.\n\nRitira il premio entro 5 minuti dalla ricezione di questa email. Trascorso il termine, perderai il diritto al premio.\n\nGrazie per aver partecipato a Santa Cloud.';
+        v_message := 'Ciao ' || v_notification.participant_name || E'\n\nComplimenti! Hai vinto il seguente premio:\n\nNome: ' || v_notification.prize_name || v_prize_description || v_prize_quantity || v_prize_image || E'\n\nRitira il premio entro 5 minuti dalla ricezione di questa email. Trascorso il termine, perderai il diritto al premio.\n\nGrazie per aver partecipato a Santa Cloud.';
       end if;
     when 'registration_confirmed' then
       v_subject := 'Iscrizione confermata — Santa Cloud';
       v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLa tua iscrizione a Santa Cloud è stata confermata. Il nome assegnato alla tua iscrizione è "' || v_notification.participant_name || E'".\nConservalo per identificare la tua partecipazione e il risultato del sorteggio.';
+      if coalesce(v_notification.prize_list, '') <> '' then
+        v_message := v_message || E'\n\nPremi in palio:\n' || v_notification.prize_list;
+      else
+        v_message := v_message || E'\n\nAl momento non ci sono premi in palio.';
+      end if;
     when 'registration_closed' then
       v_subject := 'Iscrizioni chiuse — Santa Cloud';
       v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLe iscrizioni al sorteggio sono state chiuse';
@@ -207,6 +247,26 @@ begin
     when 'participant_removed' then
       v_subject := 'Aggiornamento iscrizione — Santa Cloud';
       v_message := 'Ciao ' || v_notification.participant_name || E'\n\nLa tua iscrizione è stata rimossa dall’elenco dei partecipanti';
+    when 'prize_added' then
+      v_subject := 'Nuovo premio aggiunto — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nÈ stato aggiunto un nuovo premio:\n\nNome: ' || v_notification.prize_name || v_prize_description || v_prize_quantity || v_prize_image;
+      if coalesce(v_notification.prize_list, '') <> '' then
+        v_message := v_message || E'\n\nLista aggiornata dei premi:\n' || v_notification.prize_list;
+      end if;
+    when 'prize_modified' then
+      v_subject := 'Premio modificato — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nUn premio è stato modificato. Nuovi dettagli:\n\nNome: ' || v_notification.prize_name || v_prize_description || v_prize_quantity || v_prize_image;
+      if coalesce(v_notification.prize_list, '') <> '' then
+        v_message := v_message || E'\n\nLista aggiornata dei premi:\n' || v_notification.prize_list;
+      end if;
+    when 'prize_removed' then
+      v_subject := 'Premio rimosso — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nÈ stato rimosso il premio:\n\nNome: ' || v_notification.prize_name || v_prize_description || v_prize_quantity || v_prize_image;
+      if coalesce(v_notification.prize_list, '') <> '' then
+        v_message := v_message || E'\n\nLista aggiornata dei premi:\n' || v_notification.prize_list;
+      else
+        v_message := v_message || E'\n\nAl momento non ci sono altri premi in palio.';
+      end if;
     else
       raise exception 'Tipo di notifica non riconosciuto';
   end case;
@@ -573,9 +633,25 @@ begin
   insert into public.participant_notification_outbox (
     event_type,
     recipient_email,
-    participant_name
+    participant_name,
+    prize_list
   )
-  values ('registration_confirmed', v_normalized_email, v_display_name);
+  values (
+    'registration_confirmed',
+    v_normalized_email,
+    v_display_name,
+    (
+      select string_agg(
+        '- ' || prize.name ||
+        case when prize.description is not null then ' — ' || prize.description else '' end ||
+        ' — Quantità: ' || prize.initial_stock::text,
+        E'\n'
+        order by prize.name
+      )
+      from public.prizes as prize
+      where prize.initial_stock > 0
+    )
+  );
 
   return jsonb_build_object(
     'already_registered', false,
@@ -704,6 +780,8 @@ set search_path = ''
 as $$
 declare
   v_id bigint;
+  v_prize_list text;
+  v_event_type text := case when p_id is null then 'prize_added' else 'prize_modified' end;
   v_name text := btrim(coalesce(p_name, ''));
   v_description text := nullif(btrim(coalesce(p_description, '')), '');
 begin
@@ -733,6 +811,41 @@ begin
     where id = p_id returning id into v_id;
     if not found then raise exception 'Premio non trovato'; end if;
   end if;
+
+  select string_agg(
+    '- ' || prize.name ||
+    case when prize.description is not null then ' — ' || prize.description else '' end ||
+    ' — Quantità: ' || prize.initial_stock::text,
+    E'\n'
+    order by prize.name
+  )
+  into v_prize_list
+  from public.prizes as prize
+  where prize.initial_stock > 0;
+
+  insert into public.participant_notification_outbox (
+    event_type,
+    recipient_email,
+    participant_name,
+    prize_name,
+    prize_description,
+    prize_quantity,
+    prize_image_path,
+    prize_list
+  )
+  select
+    v_event_type,
+    contact.normalized_email,
+    attendee.display_name,
+    v_name,
+    v_description,
+    p_quantity,
+    p_image_path,
+    v_prize_list
+  from public.participants as attendee
+  join public.participant_contacts as contact
+    on contact.participant_id = attendee.id;
+
   return v_id;
 exception
   when unique_violation then
@@ -746,13 +859,59 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_name text;
+  v_description text;
+  v_quantity integer;
+  v_image_path text;
+  v_prize_list text;
 begin
   perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
   if not public.can_manage_prizes() then
     raise exception 'Puoi modificare i premi solo prima del sorteggio';
   end if;
+  select prize.name, prize.description, prize.initial_stock, prize.image_path
+  into v_name, v_description, v_quantity, v_image_path
+  from public.prizes as prize
+  where prize.id = p_id;
+  if not found then raise exception 'Premio non trovato'; end if;
+
   delete from public.prizes where id = p_id;
   if not found then raise exception 'Premio non trovato'; end if;
+
+  select string_agg(
+    '- ' || prize.name ||
+    case when prize.description is not null then ' — ' || prize.description else '' end ||
+    ' — Quantità: ' || prize.initial_stock::text,
+    E'\n'
+    order by prize.name
+  )
+  into v_prize_list
+  from public.prizes as prize
+  where prize.initial_stock > 0;
+
+  insert into public.participant_notification_outbox (
+    event_type,
+    recipient_email,
+    participant_name,
+    prize_name,
+    prize_description,
+    prize_quantity,
+    prize_image_path,
+    prize_list
+  )
+  select
+    'prize_removed',
+    contact.normalized_email,
+    attendee.display_name,
+    v_name,
+    v_description,
+    v_quantity,
+    v_image_path,
+    v_prize_list
+  from public.participants as attendee
+  join public.participant_contacts as contact
+    on contact.participant_id = attendee.id;
 end;
 $$;
 
@@ -951,6 +1110,9 @@ as $$
 declare
   v_participant public.participants%rowtype;
   v_prize_name text;
+  v_prize_description text;
+  v_prize_quantity integer;
+  v_prize_image_path text;
   v_replacement_id uuid;
   v_replacement_name text;
   v_replacement_email text;
@@ -983,7 +1145,8 @@ begin
     raise exception 'Partecipante non trovato';
   end if;
 
-  select prize.name into v_prize_name
+  select prize.name, prize.description, prize.initial_stock, prize.image_path
+  into v_prize_name, v_prize_description, v_prize_quantity, v_prize_image_path
   from public.prizes as prize
   where prize.id = v_participant.prize_id;
 
@@ -1064,13 +1227,19 @@ begin
         event_type,
         recipient_email,
         participant_name,
-        prize_name
+        prize_name,
+        prize_description,
+        prize_quantity,
+        prize_image_path
       )
       values (
         'draw_result',
         v_replacement_email,
         v_replacement_name,
-        v_prize_name
+        v_prize_name,
+        v_prize_description,
+        v_prize_quantity,
+        v_prize_image_path
       );
     end if;
 
@@ -1117,6 +1286,9 @@ declare
   v_replacement public.participants%rowtype;
   v_replacement_id uuid;
   v_prize_name text;
+  v_prize_description text;
+  v_prize_quantity integer;
+  v_prize_image_path text;
   v_replacement_email text;
   v_participant_email text;
 begin
@@ -1153,7 +1325,8 @@ begin
     v_replacement_id := p_replacement_id;
   end if;
 
-  select name into v_prize_name
+  select name, description, initial_stock, image_path
+  into v_prize_name, v_prize_description, v_prize_quantity, v_prize_image_path
   from public.prizes where id = v_participant.forfeited_prize_id;
 
   if v_replacement_id is not null then
@@ -1212,8 +1385,24 @@ begin
 
   if v_participant_email is not null then
     perform public.cancel_pending_result_notifications(v_participant_email);
-    insert into public.participant_notification_outbox (event_type, recipient_email, participant_name, prize_name)
-    values ('draw_result', v_participant_email, v_participant.display_name, v_prize_name);
+    insert into public.participant_notification_outbox (
+      event_type,
+      recipient_email,
+      participant_name,
+      prize_name,
+      prize_description,
+      prize_quantity,
+      prize_image_path
+    )
+    values (
+      'draw_result',
+      v_participant_email,
+      v_participant.display_name,
+      v_prize_name,
+      v_prize_description,
+      v_prize_quantity,
+      v_prize_image_path
+    );
   end if;
 
   return jsonb_build_object(
@@ -1327,13 +1516,19 @@ begin
     event_type,
     recipient_email,
     participant_name,
-    prize_name
+    prize_name,
+    prize_description,
+    prize_quantity,
+    prize_image_path
   )
   select
     'draw_result',
     contact.normalized_email,
     attendee.display_name,
-    prize.name
+    prize.name,
+    prize.description,
+    prize.initial_stock,
+    prize.image_path
   from public.participants as attendee
   join public.participant_contacts as contact
     on contact.participant_id = attendee.id

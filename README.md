@@ -19,6 +19,7 @@ Una piccola app per registrare i partecipanti a un evento e distribuire i premi 
    ```sql
    select vault.create_secret('CHIAVE_API_RESEND', 'resend_api_key', 'Chiave per le notifiche email');
    select vault.create_secret('Santa Cloud <notifiche@tuo-dominio.it>', 'notification_from', 'Mittente delle notifiche');
+   select vault.create_secret('https://IL_TUO_PROJECT_REF.supabase.co', 'supabase_url', 'URL pubblico Supabase per i link delle foto dei premi');
    ```
 
    Se i segreti vengono aggiunti dopo le prime notifiche, rilancia gli invii rimasti in coda:
