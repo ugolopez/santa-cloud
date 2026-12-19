@@ -840,7 +840,11 @@
             <td>${escapeHtml(row.display_name)}</td>
             <td>${escapeHtml(result)}</td>
             <td>${claimStatus}</td>
-            <td><button type="button" class="remove-participant-button reset-button" data-remove-participant="${escapeAttribute(row.participant_id)}" data-participant-name="${escapeAttribute(row.display_name)}">Rimuovi</button></td>
+            <td>
+              <button type="button" class="reset-button" data-resend-participant="${escapeAttribute(row.participant_id)}" data-resend-type="registration_confirmed" data-participant-name="${escapeAttribute(row.display_name)}">Rimanda iscrizione</button>
+              ${row.gift_name ? `<button type="button" class="draw-button" data-resend-participant="${escapeAttribute(row.participant_id)}" data-resend-type="draw_result" data-participant-name="${escapeAttribute(row.display_name)}">Rimanda premio</button>` : ""}
+              <button type="button" class="remove-participant-button reset-button" data-remove-participant="${escapeAttribute(row.participant_id)}" data-participant-name="${escapeAttribute(row.display_name)}">Rimuovi</button>
+            </td>
           </tr>`;
         }).join("")
         : '<tr><td colspan="4">Nessun partecipante iscritto</td></tr>';
@@ -850,6 +854,27 @@
   }
 
   adminResultRows.addEventListener("click", async (event) => {
+    const resendButton = event.target.closest("[data-resend-participant]");
+    if (resendButton) {
+      const participantName = resendButton.dataset.participantName || "questo partecipante";
+      const eventType = resendButton.dataset.resendType;
+      const label = eventType === "draw_result" ? "il premio" : "l'iscrizione";
+      if (!confirm(`Rimandare ${label} a ${participantName}?`)) return;
+
+      resendButton.disabled = true;
+      try {
+        await callRpc("resend_participant_notification", {
+          p_participant_id: resendButton.dataset.resendParticipant,
+          p_event_type: eventType
+        });
+        setAdminStatus(`Email rimandata a ${participantName}`);
+      } catch (error) {
+        setAdminStatus(error.message);
+        resendButton.disabled = false;
+      }
+      return;
+    }
+
     const button = event.target.closest("[data-remove-participant]");
     if (!button) return;
 
