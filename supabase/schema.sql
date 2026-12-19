@@ -183,7 +183,7 @@ begin
     when 'draw_result' then
       if v_notification.prize_name is null then
         v_subject := 'Esito del sorteggio — Santa Cloud';
-        v_message := 'Ciao ' || v_notification.participant_name || E'\n\nIl sorteggio è concluso. Questa volta non hai vinto un premio. Grazie per aver partecipato a Santa Cloud.';
+        v_message := 'Ciao ' || v_notification.participant_name || E'\n\nIl sorteggio è concluso. Per il momento non hai vinto un premio.\n\nAttendi qualche minuto: se un premio non viene ritirato o qualcuno vi rinuncia, potresti essere ripescato/a. In tal caso riceverai un’altra email con il premio assegnato.\n\nGrazie per aver partecipato a Santa Cloud.';
       else
         v_subject := 'Complimenti, hai vinto! — Santa Cloud';
         v_message := 'Ciao ' || v_notification.participant_name || E'\n\nComplimenti! Hai vinto: ' || v_notification.prize_name || E'.\n\nRitira il premio entro 5 minuti dalla ricezione di questa email. Trascorso il termine, perderai il diritto al premio.\n\nGrazie per aver partecipato a Santa Cloud.';
