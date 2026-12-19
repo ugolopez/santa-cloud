@@ -927,11 +927,8 @@ begin
   get diagnostics v_assigned = row_count;
 
   update public.participants
-  set prize_claim_status = case
-        when prize_id is null then 'not_applicable'
-        else 'pending'
-      end,
-      forfeited_prize_id = null;
+  set prize_claim_status = 'pending'
+  where prize_id is not null;
 
   update public.prizes as prize
   set remaining_stock = prize.initial_stock - (
