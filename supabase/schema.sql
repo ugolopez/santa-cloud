@@ -14,6 +14,8 @@ create table if not exists public.participants (
   prize_id bigint references public.prizes (id),
   prize_claim_status text,
   forfeited_prize_id bigint references public.prizes (id),
+  forfeiture_resolution text,
+  forfeiture_replacement_id uuid references public.participants (id) on delete set null,
   created_at timestamptz not null default now()
 );
 
@@ -21,6 +23,10 @@ alter table public.participants
   add column if not exists prize_claim_status text;
 alter table public.participants
   add column if not exists forfeited_prize_id bigint references public.prizes (id);
+alter table public.participants
+  add column if not exists forfeiture_resolution text;
+alter table public.participants
+  add column if not exists forfeiture_replacement_id uuid references public.participants (id) on delete set null;
 update public.participants
 set prize_claim_status = case when prize_id is null then 'not_applicable' else 'pending' end
 where prize_claim_status is null;
@@ -32,6 +38,11 @@ alter table public.participants
 alter table public.participants
   add constraint participants_prize_claim_status_check
   check (prize_claim_status in ('not_applicable', 'pending', 'collected', 'forfeited'));
+alter table public.participants
+  drop constraint if exists participants_forfeiture_resolution_check;
+alter table public.participants
+  add constraint participants_forfeiture_resolution_check
+  check (forfeiture_resolution in ('available', 'reassigned'));
 
 create table if not exists public.participant_contacts (
   participant_id uuid primary key references public.participants (id) on delete cascade,
@@ -47,6 +58,7 @@ create table if not exists public.participant_notification_outbox (
   participant_name text not null,
   prize_name text,
   request_id bigint,
+  cancelled_at timestamptz,
   attempts integer not null default 0,
   last_error text,
   created_at timestamptz not null default now()
@@ -55,10 +67,12 @@ create table if not exists public.participant_notification_outbox (
 alter table public.participant_notification_outbox
   add column if not exists prize_name text;
 alter table public.participant_notification_outbox
+  add column if not exists cancelled_at timestamptz;
+alter table public.participant_notification_outbox
   drop constraint if exists participant_notification_outbox_event_type_check;
 alter table public.participant_notification_outbox
   add constraint participant_notification_outbox_event_type_check
-  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed', 'draw_result'));
+  check (event_type in ('registration_confirmed', 'registration_closed', 'registration_reopened', 'participant_removed', 'draw_result', 'prize_assignment_corrected'));
 
 create table if not exists public.participant_email_request_limits (
   normalized_email text primary key,
@@ -118,13 +132,14 @@ begin
   select *
   into v_notification
   from public.participant_notification_outbox
-  where id = p_notification_id;
+  where id = p_notification_id
+  for update;
 
   if not found then
     return;
   end if;
 
-  if v_notification.request_id is not null then
+  if v_notification.request_id is not null or v_notification.cancelled_at is not null then
     return;
   end if;
 
@@ -153,6 +168,9 @@ begin
   end if;
 
   case v_notification.event_type
+    when 'prize_assignment_corrected' then
+      v_subject := 'Correzione del risultato — Santa Cloud';
+      v_message := 'Ciao ' || v_notification.participant_name || E'\n\nA causa di un errore nella gestione del sorteggio, il premio ' || v_notification.prize_name || E' ti era stato assegnato per errore. L’assegnazione è stata annullata e al momento non risulti vincitore. Ci scusiamo per l’inconveniente.';
     when 'draw_result' then
       if v_notification.prize_name is null then
         v_subject := 'Esito del sorteggio — Santa Cloud';
@@ -284,7 +302,7 @@ begin
   for v_notification_id in
     select id
     from public.participant_notification_outbox
-    where request_id is null
+    where request_id is null and cancelled_at is null
     order by id
   loop
     perform public.send_participant_notification(v_notification_id);
@@ -293,6 +311,20 @@ begin
 
   return v_attempted;
 end;
+$$;
+
+create or replace function public.cancel_pending_result_notifications(p_email text)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update public.participant_notification_outbox
+  set cancelled_at = pg_catalog.now()
+  where recipient_email = p_email
+    and event_type in ('draw_result', 'prize_assignment_corrected')
+    and request_id is null
+    and cancelled_at is null;
 $$;
 
 create or replace function public.notify_registration_state()
@@ -714,7 +746,9 @@ returns table(
   display_name text,
   gift_name text,
   prize_claim_status text,
-  forfeited_prize_name text
+  forfeited_prize_name text,
+  forfeiture_resolution text,
+  forfeiture_replacement_name text
 )
 language plpgsql
 security definer
@@ -730,10 +764,13 @@ begin
          attendee.display_name,
          prize.name,
          attendee.prize_claim_status,
-         forfeited_prize.name
+         forfeited_prize.name,
+         attendee.forfeiture_resolution,
+         replacement.display_name
   from public.participants as attendee
   left join public.prizes as prize on prize.id = attendee.prize_id
   left join public.prizes as forfeited_prize on forfeited_prize.id = attendee.forfeited_prize_id
+  left join public.participants as replacement on replacement.id = attendee.forfeiture_replacement_id
   order by attendee.display_name;
 end;
 $$;
@@ -753,12 +790,13 @@ declare
   v_replacement_id uuid;
   v_replacement_name text;
   v_replacement_email text;
+  v_participant_email text;
 begin
   if not public.is_platform_admin() then
     raise exception 'Accesso amministratore richiesto';
   end if;
 
-  if p_status is null or p_status not in ('collected', 'forfeited') then
+  if p_status is null or p_status not in ('pending', 'collected', 'forfeited') then
     raise exception 'Stato del ritiro non valido';
   end if;
 
@@ -781,7 +819,16 @@ begin
     raise exception 'Partecipante non trovato';
   end if;
 
-  if v_participant.prize_id is null or v_participant.prize_claim_status <> 'pending' then
+  if p_status = 'pending' and v_participant.prize_id is not null
+      and v_participant.prize_claim_status = 'collected' then
+    update public.participants
+    set prize_claim_status = 'pending'
+    where id = p_participant_id;
+    return jsonb_build_object('status', 'pending');
+  end if;
+
+  if v_participant.prize_id is null or v_participant.prize_claim_status <> 'pending'
+      or p_status = 'pending' then
     raise exception 'Il premio non è in attesa di ritiro';
   end if;
 
@@ -797,6 +844,10 @@ begin
   into v_prize_name
   from public.prizes as prize
   where prize.id = v_participant.prize_id;
+
+  select normalized_email into v_participant_email
+  from public.participant_contacts where participant_id = p_participant_id;
+  perform public.cancel_pending_result_notifications(v_participant_email);
 
   update public.participants
   set prize_id = null,
@@ -817,12 +868,18 @@ begin
 
   if v_replacement_id is not null then
     update public.participants
+    set forfeiture_resolution = 'reassigned',
+        forfeiture_replacement_id = v_replacement_id
+    where id = p_participant_id;
+
+    update public.participants
     set prize_id = v_participant.prize_id,
         prize_claim_status = 'pending',
         forfeited_prize_id = null
     where id = v_replacement_id;
 
     if v_replacement_email is not null then
+      perform public.cancel_pending_result_notifications(v_replacement_email);
       insert into public.participant_notification_outbox (
         event_type,
         recipient_email,
@@ -845,6 +902,11 @@ begin
     );
   end if;
 
+  update public.participants
+  set forfeiture_resolution = 'available',
+      forfeiture_replacement_id = null
+  where id = p_participant_id;
+
   update public.prizes
   set remaining_stock = remaining_stock + 1
   where id = v_participant.prize_id;
@@ -854,6 +916,128 @@ begin
     'outcome', 'available',
     'prize_name', v_prize_name,
     'replacement_name', null
+  );
+end;
+$$;
+
+create or replace function public.undo_prize_forfeiture(
+  p_participant_id uuid,
+  p_replacement_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_participant public.participants%rowtype;
+  v_replacement public.participants%rowtype;
+  v_replacement_id uuid;
+  v_prize_name text;
+  v_replacement_email text;
+  v_participant_email text;
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Accesso amministratore richiesto';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(194731021, 1);
+
+  if not exists (select 1 from public.event_settings where id = 1 and draw_completed) then
+    raise exception 'Il sorteggio non è stato completato';
+  end if;
+
+  select * into v_participant
+  from public.participants
+  where id = p_participant_id
+  for update;
+
+  if not found or v_participant.prize_claim_status <> 'forfeited'
+      or v_participant.forfeited_prize_id is null or v_participant.prize_id is not null then
+    raise exception 'Nessuna rinuncia da correggere per questo partecipante';
+  end if;
+
+  if v_participant.forfeiture_resolution is not null and p_replacement_id is not null then
+    raise exception 'La destinazione del premio è già registrata';
+  end if;
+
+  if v_participant.forfeiture_resolution = 'reassigned' then
+    v_replacement_id := v_participant.forfeiture_replacement_id;
+    if v_replacement_id is null then
+      raise exception 'Il destinatario del premio riassegnato non è disponibile';
+    end if;
+  elsif v_participant.forfeiture_resolution is null then
+    v_replacement_id := p_replacement_id;
+  end if;
+
+  select name into v_prize_name
+  from public.prizes where id = v_participant.forfeited_prize_id;
+
+  if v_replacement_id is not null then
+    select * into v_replacement
+    from public.participants
+    where id = v_replacement_id
+    for update;
+
+    if not found or v_replacement.id = p_participant_id
+        or v_replacement.prize_id is distinct from v_participant.forfeited_prize_id
+        or v_replacement.prize_claim_status <> 'pending' then
+      raise exception 'Il premio riassegnato non è più in attesa di ritiro: correggi prima il suo stato';
+    end if;
+
+    if exists (
+      select 1 from public.participants as other
+      where other.id <> p_participant_id
+        and other.prize_claim_status = 'forfeited'
+        and other.forfeiture_resolution = 'reassigned'
+        and other.forfeiture_replacement_id = v_replacement_id
+    ) then
+      raise exception 'Il premio è legato a un’altra rinuncia: correggi prima quella rinuncia';
+    end if;
+
+    update public.participants
+    set prize_id = null, prize_claim_status = 'not_applicable'
+    where id = v_replacement_id;
+
+    select normalized_email into v_replacement_email
+    from public.participant_contacts where participant_id = v_replacement_id;
+
+    if v_replacement_email is not null then
+      perform public.cancel_pending_result_notifications(v_replacement_email);
+      insert into public.participant_notification_outbox (event_type, recipient_email, participant_name, prize_name)
+      values ('prize_assignment_corrected', v_replacement_email, v_replacement.display_name, v_prize_name);
+    end if;
+  else
+    update public.prizes
+    set remaining_stock = remaining_stock - 1
+    where id = v_participant.forfeited_prize_id and remaining_stock > 0;
+    if not found then
+      raise exception 'Il premio non è disponibile: verifica la destinazione della rinuncia';
+    end if;
+  end if;
+
+  update public.participants
+  set prize_id = v_participant.forfeited_prize_id,
+      prize_claim_status = 'pending',
+      forfeited_prize_id = null,
+      forfeiture_resolution = null,
+      forfeiture_replacement_id = null
+  where id = p_participant_id;
+
+  select normalized_email into v_participant_email
+  from public.participant_contacts where participant_id = p_participant_id;
+
+  if v_participant_email is not null then
+    perform public.cancel_pending_result_notifications(v_participant_email);
+    insert into public.participant_notification_outbox (event_type, recipient_email, participant_name, prize_name)
+    values ('draw_result', v_participant_email, v_participant.display_name, v_prize_name);
+  end if;
+
+  return jsonb_build_object(
+    'status', 'pending',
+    'replacement_name', v_replacement.display_name,
+    'replacement_has_email', v_replacement_email is not null,
+    'participant_has_email', v_participant_email is not null
   );
 end;
 $$;
@@ -899,10 +1083,14 @@ begin
   update public.participants
   set prize_id = null,
       prize_claim_status = 'not_applicable',
-      forfeited_prize_id = null
+      forfeited_prize_id = null,
+      forfeiture_resolution = null,
+      forfeiture_replacement_id = null
   where prize_id is not null
      or prize_claim_status is distinct from 'not_applicable'
-     or forfeited_prize_id is not null;
+     or forfeited_prize_id is not null
+     or forfeiture_resolution is not null
+     or forfeiture_replacement_id is not null;
 
   update public.prizes
   set remaining_stock = initial_stock
@@ -1025,6 +1213,7 @@ revoke all on function public.send_participant_notification(bigint) from public,
 revoke all on function public.request_registered_participant_notice(text) from public, anon, authenticated;
 revoke all on function public.dispatch_participant_notification() from public, anon, authenticated;
 revoke all on function public.retry_participant_notifications() from public, anon, authenticated;
+revoke all on function public.cancel_pending_result_notifications(text) from public, anon, authenticated;
 revoke all on function public.notify_registration_state() from public, anon, authenticated;
 revoke all on function public.notify_participant_removal() from public, anon, authenticated;
 revoke all on function public.notify_all_participant_removal() from public, anon, authenticated;
@@ -1036,6 +1225,7 @@ revoke all on function public.run_draw() from public, anon, authenticated;
 revoke all on function public.reset_workshop() from public, anon, authenticated;
 revoke all on function public.set_registration_state(boolean, boolean) from public, anon, authenticated;
 revoke all on function public.set_prize_claim_status(uuid, text) from public, anon, authenticated;
+revoke all on function public.undo_prize_forfeiture(uuid, uuid) from public, anon, authenticated;
 drop function if exists public.register_and_assign(text);
 grant execute on function public.workshop_status() to anon, authenticated;
 grant execute on function public.prize_list() to anon, authenticated;
@@ -1047,4 +1237,5 @@ grant execute on function public.run_draw() to authenticated;
 grant execute on function public.reset_workshop() to authenticated;
 grant execute on function public.set_registration_state(boolean, boolean) to authenticated;
 grant execute on function public.set_prize_claim_status(uuid, text) to authenticated;
+grant execute on function public.undo_prize_forfeiture(uuid, uuid) to authenticated;
 grant execute on function public.request_registered_participant_notice(text) to service_role;
